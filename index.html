@@ -1,0 +1,2290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fretboard</title>
+<style>
+:root{
+  --bg:#0e0f12; --panel:#16181e; --raise:#20232b; --line:#2a2d36;
+  --text:#e8e9ee; --muted:#8a8f9c; --accent:#ffb84d; --dot:#5ad1c9;
+  --string:#8d93a0; --fret:#363a45; --nut:#d9d4c7;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0 8px 0 0;letter-spacing:.04em;font-weight:700}
+h1 span{color:var(--accent)}
+label{color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center}
+select,input,button{font:inherit;color:var(--text);background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px}
+input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--accent)}
+button{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--muted)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stepper{display:flex;align-items:center;gap:4px}
+.stepper output{min-width:3.2ch;text-align:center;color:var(--text)}
+.tuning-notes{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+main{padding:16px;display:grid;gap:14px}
+
+/* fretboard */
+.board-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 0 4px}
+.board{display:inline-block;min-width:100%}
+.row{display:flex;height:44px}
+.lbl{position:sticky;left:0;z-index:3;width:48px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--panel);color:var(--muted);font-weight:600;font-size:13px}
+.cell{position:relative;flex:none;border:0;border-radius:0;background:transparent;padding:0;min-height:0;border-right:2px solid var(--fret)}
+.cell:hover:not(.blocked){background:rgba(255,255,255,.04)}
+.cell::before{content:"";position:absolute;left:0;right:0;top:50%;height:var(--sw,1px);background:var(--string);transform:translateY(-50%)}
+.cell.open{border-right:6px solid var(--nut)}
+.cell.open::before{opacity:.35}
+.cell.blocked{cursor:not-allowed}
+.cell.blocked::before{opacity:.25}
+.cell.capo::after{content:"";position:absolute;top:0;bottom:0;right:3px;width:8px;background:var(--accent);opacity:.85}
+.dot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;z-index:2;pointer-events:none}
+.dot.ghost{color:var(--muted);background:#1f222a;width:26px;height:26px;font-weight:500;border:1px solid var(--line)}
+.dot.on{background:var(--dot);color:#0b1214}
+.nums{height:30px}
+.nums .cell{border-right-color:transparent;cursor:default;color:var(--muted);font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.nums .cell::before{display:none}
+.nums .cell:hover{background:none}
+.mk{color:var(--accent);font-size:14px;letter-spacing:2px;height:10px;line-height:10px}
+.lefty .row{flex-direction:row-reverse}
+.lefty .lbl{left:auto;right:0}
+
+/* readout + editor */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.readout{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.readout .notes{flex:1;min-width:200px;font-variant-numeric:tabular-nums}
+.readout .notes b{color:var(--dot)}
+.hint{color:var(--muted)}
+.editor[hidden]{display:none}
+.editor{display:grid;gap:10px}
+.editor h2{font-size:15px;margin:0}
+.strings{display:grid;gap:6px}
+.srow{display:flex;gap:8px;align-items:center}
+.srow .n{width:70px;color:var(--muted);font-size:13px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.primary{background:var(--accent);color:#1a1205;border-color:var(--accent);font-weight:600}
+.danger{color:#ff8a80}
+.err{color:#ff8a80;font-size:13px;min-height:1em}
+
+/* chord tones on the neck */
+.dot.tone{color:var(--text);border-color:var(--dot)}
+.dot.tone.root{color:var(--accent);border-color:var(--accent)}
+.dot.on.root{background:var(--accent);color:#1a1205}
+
+/* identify readout */
+.big{font-size:20px;font-weight:700;color:var(--dot);margin-right:6px}
+.sub{color:var(--muted);font-size:13px}
+
+/* chord finder */
+.finder{display:grid;gap:12px}
+.frow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.ftitle{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.ftitle b{font-size:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.card{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px 6px;border-radius:10px}
+.card.active{border-color:var(--dot);box-shadow:inset 0 0 0 1px var(--dot)}
+.card .cn{font-weight:700}
+.card .cm{font-size:11px;color:var(--muted);text-align:center}
+.card svg text{fill:var(--muted);font-size:10px}
+svg text.fn,.card svg text.fn{fill:#111;font-size:9px;font-weight:700}
+
+/* piano strip */
+.piano-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px}
+.piano{position:relative;display:flex;height:92px}
+.key{min-height:0;padding:0 0 4px;border-radius:0 0 5px 5px;display:flex;align-items:flex-end;justify-content:center;font-size:10px;font-weight:600}
+.key.white{flex:none;width:26px;height:100%;background:#e6e3dc;color:#6b6b6b;border:1px solid #7d7d7d}
+.key.black{position:absolute;top:0;width:16px;height:58%;background:#17181c;color:#ddd;border:1px solid #000;z-index:1}
+.key.tone{box-shadow:inset 0 -9px 0 var(--dot)}
+.key.tone.root{box-shadow:inset 0 -9px 0 var(--accent)}
+.key.on{background:var(--dot);color:#0b1214}
+.key.hit{background:var(--accent);color:#1a1205}
+.dot.hit{background:#fff;color:#111}
+
+/* recent chords */
+.recent{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.recent:empty{display:none}
+
+/* custom scale degrees */
+.degs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.degs button{min-width:44px}
+.degs button[aria-pressed=true]{background:var(--dot);color:#0b1214;border-color:var(--dot);font-weight:700}
+summary{cursor:pointer;color:var(--muted)}
+.sync{font-size:12px;color:var(--dot)}
+.sync.warn{color:#ff8a80}
+.sync:empty{display:none}
+
+/* key panel */
+.keyrow{display:flex;flex-wrap:wrap;gap:6px}
+.keyrow:empty,#kDetect:empty,#kNextLabel:empty{display:none}
+.kc{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:64px;padding:6px 8px}
+.kc .rn{font-size:12px;color:var(--muted);font-weight:600}
+.kc .cn{font-weight:700}
+.kc.spice .rn{color:var(--accent)}
+.kc.last{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.kc.active{border-color:var(--dot);box-shadow:inset 0 0 0 1px var(--dot)}
+
+/* views: each hides what it doesn't need */
+body.v-simple .vs-hide,body.v-standard .vm-hide,body.v-song .vw-hide,body.v-practice .vp-hide,body:not(.v-practice) .vp-only{display:none!important}
+
+/* progression builder */
+.prog{display:flex;flex-wrap:wrap;gap:8px}
+.prog:empty{display:none}
+.slot{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;background:var(--raise);border:1px solid var(--line);border-radius:10px}
+.slot.playing{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.slot .sname{font-weight:700;min-height:30px}
+.slot .tiny{display:flex;gap:3px;align-items:center}
+.slot .tiny button{min-height:28px;padding:2px 7px;font-size:12px}
+
+/* practice */
+.prnow{display:grid;gap:4px}
+.prnow .big{font-size:28px}
+.prshow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.prshow .nt{padding:3px 8px;border-radius:6px;background:var(--raise);font-weight:700}
+.prshow .nt.root{color:var(--accent)}
+.prshow .nt.cur{background:var(--dot);color:#111}
+.prshow .dg{border:1px solid var(--line);border-radius:8px;padding:4px 6px;text-align:center}
+.prshow .prseq{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px}
+.prshow .dg.cur{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.bar{height:8px;background:var(--raise);border-radius:4px;overflow:hidden;flex:1;min-width:160px}
+.bar div{height:100%;width:0;background:var(--dot)}
+.bar.all div{background:var(--accent)}
+.beat{width:18px;height:18px;border-radius:50%;background:var(--raise);border:1px solid var(--line);display:inline-block}
+.beat.on{background:var(--dot)}
+.beat.on.accent{background:var(--accent)}
+body.v-simple .big{font-size:30px}
+.seg{display:flex}
+.seg button{border-radius:0;margin-left:-1px}
+.seg button:first-child{border-radius:8px 0 0 8px}
+.seg button:last-child{border-radius:0 8px 8px 0}
+.seg button[aria-pressed=true]{background:var(--accent);color:#1a1205;border-color:var(--accent);font-weight:600}
+
+/* Orchid-style chord grid: one type + any extensions */
+.modgrid{display:grid;grid-template-columns:repeat(4,minmax(64px,1fr));gap:6px;max-width:420px}
+.modgrid button{min-height:40px;font-weight:600}
+.modgrid button[aria-pressed=true]{background:var(--dot);color:#0b1214;border-color:var(--dot)}
+.modgrid .ext[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#1a1205}
+
+/* tab converter */
+.ph{font-size:16px;margin:0}
+textarea{width:100%;font:13px/1.35 ui-monospace,Consolas,monospace;color:var(--text);background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px;overflow-x:auto;resize:vertical}
+#tWarn:empty{display:none}
+
+/* panel tabs, help, pinned neck */
+.tab-off{display:none!important}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tabs[hidden]{display:none}
+.tabs button[aria-selected=true]{background:var(--accent);color:#1a1205;border-color:var(--accent);font-weight:600}
+.tabs .help-btn{margin-left:auto;width:36px;border-radius:50%;font-weight:700}
+.tabs .help-btn[aria-pressed=true]{background:var(--dot);color:#0b1214;border-color:var(--dot)}
+body:not(.help-on) .help{display:none}
+.help{margin:0;padding:8px 10px;border-left:3px solid var(--dot);background:var(--raise);border-radius:6px;color:var(--text);font-size:13px}
+@media (min-height:640px){.board-wrap{position:sticky;top:0;z-index:6;box-shadow:0 6px 14px rgba(0,0,0,.45)}}
+.ideas{display:grid;gap:6px}
+.idea{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.idea .add{display:flex;gap:8px;align-items:baseline;text-align:left}
+.idea .add b{min-width:120px}
+.idea .chips{color:var(--dot);font-weight:600}
+#pIdeas h3{font-size:14px;margin:10px 0 2px;color:var(--muted)}
+.tuner{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.tuner .big{font-size:34px;min-width:72px}
+.needle{position:relative;height:16px;background:var(--raise);border:1px solid var(--line);border-radius:8px;flex:1;min-width:220px}
+.needle::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--muted)}
+#tuNeedle{position:absolute;top:1px;bottom:1px;width:6px;margin-left:-3px;left:50%;border-radius:3px;background:var(--accent);transition:left .08s linear}
+#tuNeedle.ok{background:var(--dot)}
+#tuStrings button.near{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#tuStrings button.ok{background:var(--dot);color:#0b1214;border-color:var(--dot)}
+#fav[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>fret<span>board</span></h1>
+  <div class="seg" role="group" aria-label="View" id="views">
+    <button data-view="simple">Simple</button><button data-view="standard">Standard</button><button data-view="full">Full</button><button data-view="song">Songwriting</button><button data-view="practice">Practice</button>
+  </div>
+  <label>Tuning <select id="tuning" aria-label="Tuning"></select></label>
+  <button id="edit">Edit / new tuning</button>
+  <label class="vs-hide">Shift
+    <span class="stepper">
+      <button id="shDown" aria-label="Tune all strings down a semitone">-</button>
+      <output id="shift">0</output>
+      <button id="shUp" aria-label="Tune all strings up a semitone">+</button>
+    </span>
+  </label>
+  <button id="shSave" class="vs-hide" hidden>Save as tuning</button>
+  <span class="tuning-notes" id="tnotes"></span>
+  <label>Capo
+    <span class="stepper">
+      <button id="capoDown" aria-label="Capo down">&#x2212;</button>
+      <output id="capo">Off</output>
+      <button id="capoUp" aria-label="Capo up">+</button>
+    </span>
+  </label>
+  <button id="acc" aria-label="Switch sharps or flats">&#x266F;</button>
+  <button id="labels" class="vs-hide">Dots: note names</button>
+  <button id="sound" title="Piano or guitar sound">Sound: piano</button>
+  <label><input type="checkbox" id="show"> Show all notes</label>
+  <label><input type="checkbox" id="lefty"> Left-handed</label>
+  <span class="sync" id="sync" role="status"></span>
+</header>
+
+<main>
+  <div class="board-wrap"><div class="board" id="board"></div></div>
+
+  <div class="piano-wrap vs-hide" aria-label="Piano"><div class="piano" id="piano"></div></div>
+
+  <section class="panel readout">
+    <div class="notes" id="sel"></div>
+    <span class="stepper" title="Step to the next shape of this chord, lower or higher">
+      <button id="vDown" aria-label="Previous voicing, lower">&#x25BC;</button>
+      <span class="sub">Voicing</span>
+      <button id="vUp" aria-label="Next voicing, higher">&#x25B2;</button>
+    </span>
+    <button id="strum" title="Space">&#x25B6; Strum</button>
+    <button id="fav" aria-pressed="false" title="Keep this shape in your favourites">&#x2606; Favourite</button>
+    <button id="clear">Clear</button>
+    <div class="recent" id="recent"></div>
+    <div class="recent" id="favs"></div>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Panels" id="ptabs"></div>
+
+  <section class="panel finder vp-only" aria-label="Practice" data-tab="Practice">
+    <p class="help">Pick a session length and what to practise, then Start. The neck lights up what to play; play along with the clicks. Paused time does not count. Minutes are logged on this device.</p>
+    <div id="prSetup">
+      <h2 class="ph">Practice session</h2>
+      <div class="frow">
+        <label>Session <select id="prLen"><option>10</option><option>20</option><option>30</option><option>45</option><option>60</option></select> min</label>
+        <label>Each exercise <select id="prSeg"><option>1</option><option>2</option><option>3</option><option>5</option></select> min</label>
+        <label>Roots <select id="prRoots"><option value="fifths">Circle of fifths</option><option value="chromatic">Chromatic</option><option value="random">Random</option></select></label>
+      </div>
+      <div class="frow">
+        <label><input type="checkbox" id="prScale"> Scales</label><select id="prScalePool" aria-label="Which scales"></select>
+        <label title="A chord progression, one chord per bar"><input type="checkbox" id="prChord"> Progressions</label><select id="prChordPool" aria-label="Which progressions"></select>
+        <label title="Switch between two chords of a key every bar"><input type="checkbox" id="prChanges"> Chord changes</label>
+      </div>
+      <div class="frow">
+        <label><input type="checkbox" id="prMet"> Metronome</label>
+        <label title="The app plays the notes or chords with you"><input type="checkbox" id="prAlong"> Play along</label>
+        <label>Tempo <input type="number" id="prBpm" min="30" max="240" style="width:70px"> BPM</label>
+        <button class="primary" id="prStart">&#x25B6; Start practice</button>
+      </div>
+      <div class="err" id="prErr" role="alert"></div>
+      <div class="sub" id="prStats"></div>
+    </div>
+    <div id="prRun" hidden>
+      <div class="prnow"><span class="sub" id="prKind"></span><b class="big" id="prName"></b><span class="sub" id="prHow"></span></div>
+      <div class="prshow" id="prShow" aria-live="polite"></div>
+      <div class="frow"><span class="sub">Exercise</span><div class="bar"><div id="prSegBar"></div></div><span id="prSegLeft"></span></div>
+      <div class="frow"><span class="sub">Session</span><div class="bar all"><div id="prAllBar"></div></div><span id="prAllLeft"></span></div>
+      <div class="frow">
+        <span id="prBeats" aria-hidden="true"><span class="beat"></span> <span class="beat"></span> <span class="beat"></span> <span class="beat"></span></span>
+        <label><input type="checkbox" id="prMet2"> Metronome</label>
+        <label><input type="checkbox" id="prAlong2"> Play along</label>
+        <span class="stepper"><button id="prSlower" aria-label="Slower">-</button><span id="prBpmShow"></span><button id="prFaster" aria-label="Faster">+</button></span>
+      </div>
+      <div class="frow">
+        <button id="prPause">Pause</button><button id="prSkip">Skip &#x25B6;&#x25B6;</button><button class="danger" id="prStop">Stop</button>
+      </div>
+      <div class="sub" id="prNext"></div>
+    </div>
+  </section>
+
+  <section class="panel finder vs-hide vm-hide vp-hide" aria-label="Key" data-tab="Key">
+    <p class="help">Pick a key: its chords appear with Roman numerals. Tap one to hear it and see it on the neck. The second row suggests chords that could come next. Keys 1-7 on a PC keyboard play the chords too.</p>
+    <div class="frow">
+      <label>Key <select id="kRoot" aria-label="Key root"></select><select id="kScale" aria-label="Key scale"></select></label>
+      <label><input type="checkbox" id="k7"> 7th chords</label>
+      <label title="Tapping a chord picks the shape closest to the one you're holding"><input type="checkbox" id="smooth"> Smooth voice leading</label>
+    </div>
+    <div class="frow sub" id="kDetect"></div>
+    <div class="keyrow" id="kChords"></div>
+    <div class="sub" id="kNextLabel"></div>
+    <div class="keyrow" id="kNext"></div>
+  </section>
+
+  <section class="panel finder vs-hide vm-hide vp-hide" aria-label="Progression" data-tab="Progression">
+    <p class="help">Build a song from chords. Put a chord on the neck (tap frets, a chord card or a Key chord), then + Add chord. Change beats with - and +, reorder with the arrows. Play loops the song, with an optional click.</p>
+    <div class="frow">
+      <label>Song <select id="pSong" aria-label="Song"></select></label>
+      <input id="pName" maxlength="40" aria-label="Song name" style="width:160px">
+      <button id="pNew">New song</button><button class="danger" id="pDel">Delete song</button>
+    </div>
+    <div class="frow">
+      <button class="primary" id="pAdd">+ Add chord on neck</button>
+      <button id="pClear">Clear chords</button>
+      <label><input type="checkbox" id="pAuto"> Key-panel taps add chords</label>
+    </div>
+    <div class="prog" id="pSlots"></div>
+    <div class="sub" id="pHint"></div>
+    <div class="frow">
+      <button id="pPlay">&#x25B6; Play</button>
+      <label>Tempo <input type="number" id="pBpm" min="30" max="240" style="width:70px"> BPM</label>
+      <label><input type="checkbox" id="pLoop"> Loop</label>
+      <label><input type="checkbox" id="pClick"> Click</label>
+    </div>
+    <div class="frow">
+      <label title="One bar of eighth notes: D down, U up, - rest">Strum <select id="pStrum"></select></label>
+      <input id="pStrumTxt" maxlength="8" spellcheck="false" aria-label="Custom strum pattern, 8 eighth notes" placeholder="D-DU-UDU" style="width:110px;font-family:ui-monospace,Consolas,monospace">
+      <span class="sub" id="pStrumHint"></span>
+    </div>
+    <details id="pIdeas">
+      <summary>Progression ideas and key changes</summary>
+      <p class="sub" id="pIdeasKey"></p>
+      <h3>Progressions</h3><div class="ideas" id="pIdeaList"></div>
+      <h3>Key changes (bridges)</h3><p class="sub" style="margin:0">A pivot chord belongs to both keys, then the new key's V7 leads into its I.</p><div class="ideas" id="pModList"></div>
+    </details>
+  </section>
+
+  <section class="panel finder vs-hide vp-hide" aria-label="Chord finder" data-tab="Chords">
+    <p class="help">Pick a chord to see every shape in your tuning. The grid switches type or adds extensions. Filters narrow it by inversion, strings and neck position. Tap a card to play it and show it on the neck.</p>
+    <div class="frow">
+      <label>Chord <select id="fRoot" aria-label="Chord root"></select><select id="fType" aria-label="Chord type"></select></label>
+      <label><input type="checkbox" id="fTones"> Show chord tones on neck</label>
+    </div>
+    <div class="modgrid" id="fGrid" aria-label="Chord type and extension"></div>
+    <div class="frow">
+      <label>Inversion <select id="fInv">
+        <option value="any">Any</option><option value="root">Root position</option>
+        <option value="1">1st (3rd in bass)</option><option value="2">2nd (5th in bass)</option>
+        <option value="3">3rd (7th in bass)</option><option value="other">Other bass note</option>
+      </select></label>
+      <label>Strings <select id="fSet"></select></label>
+      <label>Position <select id="fPos"></select></label>
+      <label>Max stretch <select id="fStretch">
+        <option value="3">3 frets</option><option value="4">4 frets</option><option value="5">5 frets</option><option value="6">6 frets</option>
+      </select></label>
+    </div>
+    <div class="ftitle"><b id="fName"></b><span class="sub" id="fDegs"></span><span class="sub" id="fCount"></span></div>
+    <div class="cards" id="cards"></div>
+    <div><button id="more">Show more</button></div>
+  </section>
+
+  <section class="panel finder vs-hide vw-hide vp-hide" aria-label="Scales and modes" data-tab="Scales">
+    <p class="help">Pick a root and a scale, and tick Show scale on neck. The Dots button at the top can show intervals or fingers instead of note names. Make your own scale under the arrow.</p>
+    <div class="frow">
+      <label>Scale <select id="sRoot" aria-label="Scale root"></select><select id="sType" aria-label="Scale or mode"></select></label>
+      <label><input type="checkbox" id="sShow"> Show scale on neck</label>
+      <button id="sPlay">&#x25B6; Play scale</button>
+    </div>
+    <div class="ftitle"><b id="sName"></b><span class="sub" id="sDegs"></span></div>
+    <details id="sCustom">
+      <summary>Make your own scale</summary>
+      <p class="sub">Starts from the scale above. Tap degrees to add or remove them.</p>
+      <div class="degs" id="sDegBtns"></div>
+      <div class="frow">
+        <label>Name <input id="sNewName" maxlength="40" placeholder="e.g. My blues"></label>
+        <button class="primary" id="sSave">Save scale</button>
+        <button class="danger" id="sDel">Delete this scale</button>
+      </div>
+      <div class="err" id="sErr" role="alert"></div>
+    </details>
+  </section>
+
+  <section class="panel finder vs-hide" aria-label="Tuner" data-tab="Tuner">
+    <p class="help">Tap Start and play one string at a time. The needle shows how far off you are; the string turns green when it is in tune. It follows the tuning at the top, custom ones too. Tap a string button to hear its note and tune by ear.</p>
+    <div class="frow"><button class="primary" id="tuStart">Start tuner</button><a id="tuLive" target="_blank" rel="noopener" hidden>Open the live tuner (uses your mic) &#8599;</a><span class="sub" id="tuMsg" role="status"></span></div>
+    <div class="tuner"><b class="big" id="tuNote">-</b><div class="needle" aria-hidden="true"><div id="tuNeedle"></div></div><span id="tuCents" class="sub" aria-live="polite"></span></div>
+    <div class="frow" id="tuStrings"></div>
+  </section>
+
+  <section class="panel editor" id="editor" hidden>
+    <h2 id="edTitle">Edit tuning</h2>
+    <label>Name <input id="edName" maxlength="40" placeholder="e.g. Open C6"></label>
+    <div class="strings" id="edStrings"></div>
+    <div class="actions">
+      <button id="addHigh">+ High string</button>
+      <button id="addLow">+ Low string</button>
+    </div>
+    <div class="err" id="edErr" role="alert"></div>
+    <div class="actions">
+      <button class="primary" id="edSave">Save tuning</button>
+      <button id="edCancel">Cancel</button>
+      <button class="danger" id="edDelete">Delete</button>
+    </div>
+  </section>
+  <section class="panel finder vs-hide vm-hide vp-hide" aria-label="Tab converter" data-tab="Tabs">
+    <p class="help">Paste a tab or chord sheet, set the tuning and capo it was written for, then Convert. The result is re-fretted for the tuning and capo at the top. Save tab keeps it in My tabs.</p>
+    <h2 class="ph">Convert tab to your tuning</h2>
+    <p class="sub">Paste note tab (e|--3--), chord shapes (x32010) or a chord sheet (C  G  Am  F, or [C] inside lyrics).
+      It is re-fretted for the tuning, shift and capo set at the top.</p>
+    <div class="frow">
+      <label>Written for <select id="tSrc" aria-label="Tuning the tab was written for"></select></label>
+      <label>Capo in the tab <input type="number" id="tCapo" min="0" max="12" value="0" style="width:70px"></label>
+      <button class="primary" id="tGo">Convert</button>
+    </div>
+    <div class="frow">
+      <label>My tabs <select id="tSaved" aria-label="Saved tabs"></select></label>
+      <input id="tName" maxlength="40" placeholder="Name to save as" aria-label="Tab name" style="width:170px">
+      <button id="tSave">Save tab</button><button class="danger" id="tDel">Delete</button>
+    </div>
+    <textarea id="tIn" rows="10" wrap="off" spellcheck="false" aria-label="Tab to convert"
+      placeholder="e|-------0---|&#10;B|-----1-----|&#10;G|---0-------|&#10;D|-----------|&#10;A|-3---------|&#10;E|-----------|&#10;&#10;C  G  Am  F&#10;x32010"></textarea>
+    <div class="err" id="tWarn" role="status"></div>
+    <div id="tOutWrap" class="finder" hidden>
+      <div class="frow"><b id="tOutTitle"></b><button id="tCopy">Copy</button></div>
+      <div class="frow">
+        <button class="primary" id="tPlay">&#x25B6; Play</button>
+        <label>Tempo <input type="number" id="tBpm" min="20" max="240" style="width:70px"> BPM</label>
+        <label><input type="checkbox" id="tLoop"> Loop bars</label>
+        <input type="number" id="tFrom" min="1" style="width:60px" aria-label="Loop from bar"><span class="sub">to</span><input type="number" id="tTo" min="1" style="width:60px" aria-label="Loop to bar">
+        <span class="sub" id="tPos" aria-live="polite"></span>
+      </div>
+      <p class="sub" style="margin:0">Plain tab has no rhythm marks, so timing follows the dash spacing. The neck shows each note as it plays.</p>
+      <textarea id="tOut" rows="10" wrap="off" readonly spellcheck="false" aria-label="Converted tab"></textarea>
+      <div class="cards" id="tChords"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const SHARP=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const FLAT =['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+const FRETS=24, MAX_STRINGS=12, MIN_MIDI=12, MAX_MIDI=108;
+// Notes are MIDI numbers, lowest string first (E2 = 40, A4 = 69).
+const PRESETS=[
+  {name:'Standard',        notes:[40,45,50,55,59,64]},
+  {name:'Drop D',          notes:[38,45,50,55,59,64]},
+  {name:'DADGAD',          notes:[38,45,50,55,57,62]},
+  {name:'Open G',          notes:[38,43,50,55,59,62]},
+  {name:'Open D',          notes:[38,45,50,54,57,62]},
+  {name:'Open E',          notes:[40,47,52,56,59,64]},
+  {name:'Eb Standard',     notes:[39,44,49,54,58,63]},
+  {name:'Drop C',          notes:[36,43,48,53,57,62]},
+  {name:'7-string (B)',    notes:[35,40,45,50,55,59,64]},
+  {name:'8-string (F#)',   notes:[30,35,40,45,50,55,59,64]},
+  {name:'Bass 4-string',   notes:[28,33,38,43]},
+  {name:'Bass 5-string',   notes:[23,28,33,38,43]},
+  {name:'Ukulele (GCEA)',  notes:[67,60,64,69]},
+  {name:'Mandolin (GDAE)', notes:[55,62,69,76]},
+];
+
+// shortcut: custom tunings live in this browser's localStorage; stage 4 moves them to a Google Sheet.
+const LS='fretboard.v1';
+const state=Object.assign({tuning:'Standard',capo:0,lefty:false,flats:false,showNotes:false,custom:[]},
+  JSON.parse(localStorage.getItem(LS)||'{}'));
+state.shift??=0;
+state.finder={root:0,type:'maj',tones:true,inv:'any',set:'4+',pos:'any',stretch:4,...state.finder};
+state.scale={root:0,name:'Major (Ionian)',...state.scale};
+state.overlay??=state.finder.tones?'chord':'none'; // what the ghost dots show: 'chord', 'scale' or 'none'
+state.labels??='names';
+state.customScales??=[];
+state.recent??=[];
+state.key={root:0,scale:'Major (Ionian)',sevenths:false,...state.key};
+state.tab={src:'Standard',capo:0,text:'',...state.tab};
+state.savedTabs??=[];
+state.favs??=[]; state.sound??='piano'; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
+state.view??='full';
+state.smooth??=true;
+state.songs??=[{name:'My song',bpm:90,chords:[]}];
+state.songIdx??=0;
+state.progAuto??=true;
+state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,bpm:80,...state.practice};
+state.practiceLog??=[];
+const save=()=>localStorage.setItem(LS,JSON.stringify(state));
+
+let selected={};   // string index -> fret
+let draft=null;    // tuning being edited, previewed on the board
+
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const pc=m=>((m%12)+12)%12;
+const noteName=m=>(state.flats?FLAT:SHARP)[pc(m)];
+const withOct=m=>noteName(m)+(Math.floor(m/12)-1);
+const freq=m=>440*2**((m-69)/12);
+const allTunings=()=>[...PRESETS.map(t=>({...t,builtin:true})),...state.custom];
+const saved=()=>allTunings().find(t=>t.name===state.tuning)||PRESETS[0];
+const shifted=()=>{const t=saved(); return state.shift?{...t,notes:t.notes.map(m=>m+state.shift)}:t};
+const current=()=>draft||shifted();
+const fretW=f=>f===0?52:Math.max(36,Math.round(72*0.95**f)); // narrows up the neck like a real guitar
+
+// ---- chord library: degrees in brackets may be left out of a shape ----
+const DEG={'1':0,'b2':1,'2':2,'b3':3,'3':4,'4':5,'b5':6,'5':7,'#5':8,'6':9,'bb7':9,'b7':10,'7':11,
+           'b9':13,'9':14,'#9':15,'11':17,'#11':18,'b13':20,'13':21,
+           '#2':3,'b4':4,'#4':6,'b6':8,'#6':10};
+const GEN=['1','b2','2','b3','3','4','b5','5','b6','6','b7','7']; // plain interval names by semitone
+const parseDegs=deg=>deg.split(' ').map(d=>({d:d.replace(/[()]/g,''),opt:d.startsWith('(')}));
+const CHORDS=[
+  ['Triads','maj','','major','1 3 5'], ['Triads','m','m','minor','1 b3 5'],
+  ['Triads','dim','dim','diminished','1 b3 b5'], ['Triads','aug','aug','augmented','1 3 #5'],
+  ['Triads','sus2','sus2','sus2','1 2 5'], ['Triads','sus4','sus4','sus4','1 4 5'],
+  ['Triads','5','5','power chord (5)','1 5'],
+  ['Sixths & adds','6','6','6','1 3 (5) 6'], ['Sixths & adds','m6','m6','minor 6','1 b3 (5) 6'],
+  ['Sixths & adds','69','6/9','6/9','1 3 (5) 6 9'], ['Sixths & adds','add9','add9','add9','1 3 5 9'],
+  ['Sixths & adds','madd9','m(add9)','minor add9','1 b3 5 9'],
+  ['Sevenths','maj7','maj7','major 7','1 3 (5) 7'], ['Sevenths','7','7','dominant 7','1 3 (5) b7'],
+  ['Sevenths','m7','m7','minor 7','1 b3 (5) b7'], ['Sevenths','m7b5','m7b5','half-diminished (m7b5)','1 b3 b5 b7'],
+  ['Sevenths','dim7','dim7','diminished 7','1 b3 b5 bb7'], ['Sevenths','mmaj7','m(maj7)','minor-major 7','1 b3 (5) 7'],
+  ['Sevenths','7sus4','7sus4','7sus4','1 4 (5) b7'], ['Sevenths','aug7','7#5','augmented 7 (7#5)','1 3 #5 b7'],
+  ['Sevenths','maj7#5','maj7#5','major 7 #5','1 3 #5 7'], ['Sevenths','7b5','7b5','7b5','1 3 b5 b7'],
+  ['Extended','maj9','maj9','major 9','1 3 (5) 7 9'], ['Extended','9','9','dominant 9','1 3 (5) b7 9'],
+  ['Extended','m9','m9','minor 9','1 b3 (5) b7 9'], ['Extended','9sus4','9sus4','9sus4','1 4 (5) b7 9'],
+  ['Extended','11','11','dominant 11','1 (3) (5) b7 (9) 11'], ['Extended','m11','m11','minor 11','1 b3 (5) b7 (9) 11'],
+  ['Extended','maj7#11','maj7#11','major 7 #11','1 3 (5) 7 #11'],
+  ['Extended','13','13','dominant 13','1 3 (5) b7 (9) 13'], ['Extended','m13','m13','minor 13','1 b3 (5) b7 (9) (11) 13'],
+  ['Extended','maj13','maj13','major 13','1 3 (5) 7 (9) 13'],
+  ['Altered','7b9','7b9','7b9','1 3 (5) b7 b9'], ['Altered','7#9','7#9','7#9','1 3 (5) b7 #9'],
+  ['Altered','7#11','7#11','7#11','1 3 (5) b7 #11'], ['Altered','7b13','7b13','7b13','1 3 (5) b7 b13'],
+  ['Altered','9#11','9#11','9#11','1 3 (5) b7 9 #11'], ['Altered','13b9','13b9','13b9','1 3 (5) b7 b9 13'],
+  ['Altered','7#5#9','7#5#9','7#5#9','1 3 #5 b7 #9'],
+].map(([group,id,sym,label,deg])=>({group,id,sym,label,
+  degs:parseDegs(deg)}));
+const chordById=id=>CHORDS.find(c=>c.id===id)||CHORDS[0];
+
+// ---- scale library ----
+const SCALES=[
+  ['Major modes','Major (Ionian)','1 2 3 4 5 6 7'], ['Major modes','Dorian','1 2 b3 4 5 6 b7'],
+  ['Major modes','Phrygian','1 b2 b3 4 5 b6 b7'], ['Major modes','Lydian','1 2 3 #4 5 6 7'],
+  ['Major modes','Mixolydian','1 2 3 4 5 6 b7'], ['Major modes','Natural minor (Aeolian)','1 2 b3 4 5 b6 b7'],
+  ['Major modes','Locrian','1 b2 b3 4 b5 b6 b7'],
+  ['Harmonic minor modes','Harmonic minor','1 2 b3 4 5 b6 7'], ['Harmonic minor modes','Locrian \u266E6','1 b2 b3 4 b5 6 b7'],
+  ['Harmonic minor modes','Ionian #5','1 2 3 4 #5 6 7'], ['Harmonic minor modes','Dorian #4','1 2 b3 #4 5 6 b7'],
+  ['Harmonic minor modes','Phrygian dominant','1 b2 3 4 5 b6 b7'], ['Harmonic minor modes','Lydian #2','1 #2 3 #4 5 6 7'],
+  ['Harmonic minor modes','Super Locrian bb7','1 b2 b3 b4 b5 b6 bb7'],
+  ['Melodic minor modes','Melodic minor','1 2 b3 4 5 6 7'], ['Melodic minor modes','Dorian b2','1 b2 b3 4 5 6 b7'],
+  ['Melodic minor modes','Lydian augmented','1 2 3 #4 #5 6 7'], ['Melodic minor modes','Lydian dominant','1 2 3 #4 5 6 b7'],
+  ['Melodic minor modes','Mixolydian b6','1 2 3 4 5 b6 b7'], ['Melodic minor modes','Locrian \u266E2','1 2 b3 4 b5 b6 b7'],
+  ['Melodic minor modes','Altered (Super Locrian)','1 b2 #2 3 b5 #5 b7'],
+  ['Pentatonic & blues','Major pentatonic','1 2 3 5 6'], ['Pentatonic & blues','Minor pentatonic','1 b3 4 5 b7'],
+  ['Pentatonic & blues','Minor blues','1 b3 4 b5 5 b7'], ['Pentatonic & blues','Major blues','1 2 b3 3 5 6'],
+  ['Pentatonic & blues','Suspended pentatonic (Egyptian)','1 2 4 5 b7'],
+  ['Symmetric','Whole tone','1 2 3 #4 #5 b7'], ['Symmetric','Diminished (half-whole)','1 b2 #2 3 #4 5 6 b7'],
+  ['Symmetric','Diminished (whole-half)','1 2 b3 4 b5 b6 6 7'], ['Symmetric','Augmented','1 #2 3 5 #5 7'],
+  ['Symmetric','Chromatic','1 b2 2 b3 3 4 b5 5 b6 6 b7 7'],
+  ['Bebop','Bebop dominant','1 2 3 4 5 6 b7 7'], ['Bebop','Bebop major','1 2 3 4 5 #5 6 7'],
+  ['Bebop','Bebop dorian','1 2 b3 3 4 5 6 b7'],
+  ['World & exotic','Hungarian minor','1 2 b3 #4 5 b6 7'], ['World & exotic','Double harmonic (Byzantine)','1 b2 3 4 5 b6 7'],
+  ['World & exotic','Neapolitan minor','1 b2 b3 4 5 b6 7'], ['World & exotic','Neapolitan major','1 b2 b3 4 5 6 7'],
+  ['World & exotic','Persian','1 b2 3 4 b5 b6 7'], ['World & exotic','Spanish 8-tone','1 b2 #2 3 4 b5 b6 b7'],
+  ['World & exotic','Enigmatic','1 b2 3 #4 #5 #6 7'], ['World & exotic','Prometheus','1 2 3 #4 6 b7'],
+  ['World & exotic','Hirajoshi','1 2 b3 5 b6'], ['World & exotic','In (Miyako-bushi)','1 b2 4 5 b6'],
+  ['World & exotic','Iwato','1 b2 4 b5 b7'], ['World & exotic','Kumoi','1 2 b3 5 6'],
+].map(([group,name,deg])=>({group,name,deg,degs:parseDegs(deg)}));
+const allScales=()=>[...SCALES,...state.customScales.map(s=>({...s,group:'My scales',degs:parseDegs(s.deg),custom:true}))];
+const scaleNow=()=>allScales().find(s=>s.name===state.scale.name)||SCALES[0];
+
+// What the ghost dots show, with each pitch class's degree name for interval labels.
+function overlayNow(){
+  if(state.view==='simple') return null; // just the neck and the chord name
+  if(state.overlay==='scale'&&state.view==='song') return null; // the scale panel is hidden there
+  if(state.overlay==='chord') return {root:state.finder.root,all:tonesOf(chordById(state.finder.type),state.finder.root).all};
+  if(state.overlay==='scale') return {root:state.scale.root,all:tonesOf(scaleNow(),state.scale.root).all};
+  return null;
+}
+const label=(m,ctx)=>state.labels==='intervals'&&ctx?(ctx.all.get(pc(m))??GEN[pc(m-ctx.root)]):noteName(m);
+// Finger numbers for a shape (1 index ... 4 little); 0 = open or capo, null = muted.
+// Lowest fret first; a fret gap skips a finger (one finger per fret). The index barres the lowest fret when it
+// must (over 4 notes) or when that fret's notes run up to the top fretted string with higher notes to play (xx3211).
+function fingering(frets,capo=state.capo){
+  const out=frets.map(f=>f<0?null:0), notes=frets.map((f,s)=>({s,f})).filter(n=>n.f>capo);
+  if(!notes.length) return {fingers:out,barre:null};
+  const base=Math.min(...notes.map(n=>n.f)), atBase=notes.filter(n=>n.f===base);
+  const from=atBase[0].s, to=atBase.at(-1).s, top=notes.at(-1).s;
+  const legal=atBase.length>1&&frets.slice(from,to+1).every(f=>f>capo); // nothing open or muted under the barre
+  const barre=legal&&(notes.length>4||(to===top&&notes.some(n=>n.f>base)&&!notes.some(n=>n.f>base&&n.s>from&&n.s<to)))?{fret:base,from,to}:null;
+  const order=[...notes].sort((a,b)=>a.f-b.f||a.s-b.s);
+  const assign=gaps=>{const r=new Map(); let prev=0;
+    for(const n of order){const x=barre&&n.f===base?1:gaps?Math.max(prev+1,n.f-base+1):prev+1; r.set(n.s,x); prev=x;}
+    return r;};
+  let r=assign(true); if(Math.max(...r.values())>4) r=assign(false); // too spread out: fingers in order, no gaps
+  for(const [st,x] of r) out[st]=x>4?'?':x;
+  return {fingers:out,barre};
+}
+let focus=null; // practice: {cells: Set of 's:f' to show, cur: the note to play now}
+let hit=null; // a note tapped on the piano, shown everywhere it sits on the neck
+
+function tonesOf(chord,root){ // pitch class -> degree, plus the pitch classes a shape must contain
+  const all=new Map(), req=new Set();
+  for(const {d,opt} of chord.degs){const p=pc(root+DEG[d]); all.set(p,d); if(!opt) req.add(p);}
+  return {all,req};
+}
+const invOf=deg=>{const n=deg.replace(/[b#]/g,''); return deg==='1'?'root':n==='3'?'1':n==='5'?'2':n==='7'?'3':'other'};
+const INV_TEXT={root:'Root position','1':'1st inversion','2':'2nd inversion','3':'3rd inversion'};
+const invText=deg=>INV_TEXT[invOf(deg)]||`${deg} in bass`;
+const chordName=(root,chord,bass)=>noteName(root)+chord.sym+(bass!=null&&bass!==root?'/'+noteName(bass):'');
+
+// Every playable shape of a chord: frets within `stretch`, open strings allowed,
+// at most one muted string inside the shape, at most 4 fingers (a barre counts as one).
+function findVoicings(notes,capo,root,chord,stretch){
+  const {all,req}=tonesOf(chord,root), n=notes.length, out=new Map(), cur=new Array(n);
+  let budget=2e6; // shortcut: search stops after ~2M steps, so 10+ string tunings can miss shapes; prune smarter if that bites.
+  function keep(){
+    const snd=[]; for(let s=0;s<n;s++) if(cur[s]>=0) snd.push(s);
+    if(snd.length<Math.max(2,req.size)) return;
+    const ms=snd.map(s=>notes[s]+cur[s]), pcs=new Set(ms.map(pc));
+    for(const p of req) if(!pcs.has(p)) return;
+    const fr=snd.filter(s=>cur[s]>capo);
+    let low=capo, high=capo;
+    if(fr.length){
+      low=Math.min(...fr.map(s=>cur[s])); high=Math.max(...fr.map(s=>cur[s]));
+      const atMin=fr.filter(s=>cur[s]===low), others=fr.length-atMin.length;
+      const barre=atMin.length>1&&!snd.some(s=>s>atMin[0]&&s<atMin.at(-1)&&cur[s]===capo);
+      if((barre?others+1:fr.length)>4) return;
+    }
+    const key=cur.join(','); if(out.has(key)) return;
+    const bass=Math.min(...ms), deg=all.get(pc(bass)); // lowest pitch, so re-entrant tunings work
+    out.set(key,{key,frets:[...cur],bass,deg,inv:invOf(deg),low,high,count:snd.length,
+      lo:snd[0],hi:snd.at(-1),gaps:snd.at(-1)-snd[0]+1-snd.length});
+  }
+  for(let b=capo+1;b<=FRETS&&budget>0;b++){
+    const top=Math.min(FRETS,b+stretch-1);
+    const opts=notes.map(o=>{const a=[-1]; if(all.has(pc(o+capo))) a.push(capo);
+      for(let f=b;f<=top;f++) if(all.has(pc(o+f))) a.push(f); return a});
+    (function dfs(s,sounding,pending,inner){
+      if(--budget<0) return;
+      if(s===n) return keep();
+      for(const f of opts[s]){
+        if(f<0){cur[s]=-1; dfs(s+1,sounding,sounding?pending+1:0,inner); continue;}
+        const add=sounding?pending:0; if(inner+add>1) continue;
+        cur[s]=f; dfs(s+1,sounding+1,0,inner+add);
+      }
+    })(0,0,0,0);
+  }
+  // low on the neck first; within a position, root position and fuller shapes first
+  return [...out.values()].sort((a,b)=>a.low-b.low||(a.inv!=='root')-(b.inv!=='root')||b.count-a.count||a.high-b.high);
+}
+
+// Name a set of notes. Best match first: root in the bass, nothing left out, simplest chord.
+const INTERVALS=['unison','minor 2nd','major 2nd','minor 3rd','major 3rd','perfect 4th','tritone',
+  'perfect 5th','minor 6th','major 6th','minor 7th','major 7th'];
+function identify(ms){
+  const P=new Set(ms.map(pc)), bass=pc(Math.min(...ms)), res=[], seen=new Set();
+  for(const r of P) for(const c of CHORDS){
+    const {all,req}=tonesOf(c,r);
+    if(![...P].every(p=>all.has(p))||![...req].every(p=>P.has(p))) continue;
+    const name=chordName(r,c,bass); if(seen.has(name)) continue; seen.add(name);
+    res.push({root:r,chord:c,name,deg:all.get(bass),score:(bass===r?0:2)+(all.size-P.size)*0.5+c.degs.length*0.15});
+  }
+  return res.sort((a,b)=>a.score-b.score);
+}
+
+// ---- sound: a short piano-like tone at the exact pitch ----
+let ctx,master;
+function audio(){
+  if(!ctx){
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    master=ctx.createDynamicsCompressor(); // keeps big strums from clipping
+    master.connect(ctx.destination);
+  }
+  if(ctx.state==='suspended') ctx.resume();
+  return ctx;
+}
+// Returns stop(time): fades the note out (a strum pattern damps the last strum before the next one).
+function play(m,delay=0,vol=1){
+  audio(); if(state.sound==='guitar') return pluck(m,delay,vol);
+  const t=ctx.currentTime+delay, f=freq(m), env=ctx.createGain();
+  env.gain.setValueAtTime(0.0001,t);
+  env.gain.exponentialRampToValueAtTime(0.35*vol,t+0.008);
+  env.gain.exponentialRampToValueAtTime(0.0001,t+1.8);
+  env.connect(master);
+  for(const [h,type,g] of [[1,'triangle',1],[2,'sine',.35],[3,'sine',.12],[4,'sine',.05]]){
+    const o=ctx.createOscillator(), gg=ctx.createGain();
+    o.type=type; o.frequency.value=f*h; gg.gain.value=g;
+    o.connect(gg).connect(env); o.start(t); o.stop(t+1.9);
+  }
+  return at=>{if(at>t){env.gain.cancelScheduledValues(at); env.gain.setTargetAtTime(0.0001,at,0.02);}};
+}
+// Guitar: a plucked string made by the Karplus-Strong method (a noise burst looping through a softening delay).
+// One buffer per note, made once; playbackRate corrects the whole-sample delay so the pitch is exact.
+const ksCache=new Map();
+function pluck(m,delay=0,vol=1){
+  const sr=ctx.sampleRate, f=freq(m);
+  let k=ksCache.get(m);
+  if(!k){
+    const N=Math.max(2,Math.round(sr/f)), L=Math.floor(sr*2.6), d=new Float32Array(L), rho=Math.pow(0.001,1/(3*f)); // rings ~3 s
+    for(let i=0;i<N;i++) d[i]=Math.random()*2-1;
+    for(let i=1;i<N;i++) d[i]=0.5*(d[i]+d[i-1]); // a softer pick
+    for(let i=N;i<L;i++) d[i]=rho*0.5*(d[i-N]+(i>N?d[i-N-1]:0));
+    const fade=Math.floor(sr*0.08); for(let i=0;i<fade;i++) d[L-1-i]*=i/fade;
+    const buf=ctx.createBuffer(1,L,sr); buf.copyToChannel(d,0);
+    k={buf,rate:f*N/sr}; ksCache.set(m,k);
+  }
+  const src=ctx.createBufferSource(), g=ctx.createGain();
+  const t=ctx.currentTime+delay;
+  src.buffer=k.buf; src.playbackRate.value=k.rate; g.gain.value=0.55*vol;
+  src.connect(g).connect(master); src.start(t);
+  return at=>{if(at>t) g.gain.setTargetAtTime(0,at,0.02);};
+}
+// Metronome click at an exact audio time; the first beat of a bar is higher.
+function click(t,accent){
+  audio(); const o=ctx.createOscillator(), g=ctx.createGain();
+  o.frequency.value=accent?1600:1000;
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(accent?0.6:0.35,t+0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+  o.connect(g).connect(master); o.start(t); o.stop(t+0.06);
+}
+// Beat clock: calls onBeat(beatNumber, audioTime) slightly ahead of each beat, so timing stays tight.
+let clock=null;
+function startClock(bpm,onBeat){
+  stopClock(); audio();
+  const c={bpm,beat:0,next:ctx.currentTime+0.15,onBeat};
+  c.timer=setInterval(()=>{ while(clock===c&&c.next<ctx.currentTime+0.12){ c.onBeat(c.beat,c.next); c.beat++; c.next+=60/c.bpm; } },25);
+  clock=c;
+}
+function stopClock(){ if(clock){clearInterval(clock.timer); clock=null;} }
+const atTime=(t,fn)=>setTimeout(fn,Math.max(0,(t-ctx.currentTime)*1000)); // run UI updates when the beat sounds
+const strumAt=(ms,t)=>[...ms].sort((a,b)=>a-b).forEach((m,k)=>play(m,t-ctx.currentTime+k*0.03));
+// A down strum sweeps every string low to high; an up strum catches the top 3-4 strings, high to low, softer.
+function strumDir(ms,t,up,vol=1){
+  const o=[...ms].sort((a,b)=>a-b), list=up?o.slice(-Math.min(4,Math.max(2,o.length-2))).reverse():o;
+  return list.map((m,k)=>play(m,t-ctx.currentTime+k*0.012,up?vol*0.65:vol));
+}
+
+// ---- header ----
+function renderHeader(){
+  const sel=$('tuning'); sel.innerHTML='';
+  const g1=el('optgroup'); g1.label='Built-in';
+  PRESETS.forEach(t=>g1.append(new Option(t.name,t.name)));
+  sel.append(g1);
+  if(state.custom.length){
+    const g2=el('optgroup'); g2.label='My tunings';
+    state.custom.forEach(t=>g2.append(new Option(t.name,t.name)));
+    sel.append(g2);
+  }
+  sel.value=saved().name; sel.disabled=!!draft;
+  $('tnotes').textContent=current().notes.map(noteName).join(' ');
+  const sh=state.shift, base=saved().notes;
+  $('shift').textContent=sh?(sh>0?'+':'')+sh:'0';
+  $('shDown').disabled=!!draft||sh<=-12||Math.min(...base)+sh-1<MIN_MIDI;
+  $('shUp').disabled=!!draft||sh>=12||Math.max(...base)+sh+1>MAX_MIDI;
+  $('shSave').hidden=!sh||!!draft;
+  $('capo').textContent=state.capo?state.capo:'Off';
+  $('capoDown').disabled=state.capo===0; $('capoUp').disabled=state.capo>=12;
+  $('acc').textContent=state.flats?'\u266D':'\u266F';
+  $('sound').textContent='Sound: '+(state.sound==='guitar'?'guitar':'piano');
+  $('labels').textContent={names:'Dots: note names',intervals:'Dots: intervals',fingers:'Dots: fingers'}[state.labels]||'Dots: note names';
+  $('show').checked=state.showNotes; $('lefty').checked=state.lefty;
+}
+
+// ---- fretboard ----
+function renderBoard(){
+  const t=current(), n=t.notes.length, board=$('board');
+  const ms=selectedNotes(), best=ms.length>1?identify(ms)[0]:null;
+  const ov=overlayNow(), selCtx=best?{root:best.root,all:tonesOf(best.chord,best.root).all}:ov;
+  const fg=state.labels==='fingers'?fingering(heldFrets()).fingers:null;
+  board.classList.toggle('lefty',state.lefty);
+  board.innerHTML='';
+  for(let s=n-1;s>=0;s--){ // highest-numbered string on top, like tab
+    const row=el('div','row');
+    row.append(el('div','lbl',noteName(t.notes[s])));
+    const sw=n>1?(1+2.2*(1-s/(n-1))).toFixed(1):'1.5'; // low strings drawn thicker
+    for(let f=0;f<=FRETS;f++){
+      const m=t.notes[s]+f, on=selected[s]===f, blocked=f<state.capo;
+      const b=el('button','cell'+(f===0?' open':'')+(blocked?' blocked':'')+(state.capo&&f===state.capo?' capo':''));
+      b.style.width=fretW(f)+'px'; b.style.setProperty('--sw',sw+'px');
+      b.dataset.s=s; b.dataset.f=f; b.disabled=blocked;
+      b.setAttribute('aria-label',`String ${n-s}, ${f?'fret '+f:'open'}, ${withOct(m)}`);
+      b.setAttribute('aria-pressed',on);
+      if(on) b.append(el('span','dot on'+(best&&pc(m)===best.root?' root':''),fg?(fg[s]||'0'):label(m,selCtx)));
+      else if(blocked) {} // behind the capo: nothing to show
+      else if(focus&&focus.cur===s+':'+f) b.append(el('span','dot hit',label(m,ov)));
+      else if(focus){ if(focus.cells.has(s+':'+f)) b.append(el('span','dot ghost tone'+(ov&&pc(m)===ov.root?' root':''),label(m,ov))); }
+      else if(m===hit) b.append(el('span','dot hit',label(m,ov)));
+      else if(ov&&ov.all.has(pc(m))) b.append(el('span','dot ghost tone'+(pc(m)===ov.root?' root':''),label(m,ov)));
+      else if(state.showNotes) b.append(el('span','dot ghost',label(m,ov)));
+      row.append(b);
+    }
+    board.append(row);
+  }
+  const nums=el('div','row nums'); nums.append(el('div','lbl'));
+  for(let f=0;f<=FRETS;f++){
+    const c=el('div','cell'); c.style.width=fretW(f)+'px';
+    c.append(el('span','mk',[12,24].includes(f)?'\u2022\u2022':[3,5,7,9,15,17,19,21].includes(f)?'\u2022':''));
+    c.append(el('span','',f||''));
+    nums.append(c);
+  }
+  board.append(nums);
+  renderReadout(ms);
+  renderPiano(ms,ov);
+  renderCardsActive();
+  renderKey();
+  renderFavs();
+  if(pr) renderPrShow();
+}
+
+function selectedNotes(){ // string order (low string first), which is also strum order
+  const t=current();
+  return Object.keys(selected).map(Number).sort((a,b)=>a-b)
+    .filter(s=>s<t.notes.length).map(s=>t.notes[s]+selected[s]);
+}
+function renderReadout(ms){
+  const out=$('sel'); out.innerHTML='';
+  $('strum').disabled=$('clear').disabled=!ms.length;
+  if(!ms.length) return out.append(el('span','hint','Tap frets to play notes and name the chord. One note per string.'));
+  const matches=ms.length>1?identify(ms):[], best=matches[0], line=el('div');
+  if(best){
+    line.append(el('span','big',best.name),el('span','sub',invText(best.deg)+' \u00B7 '+best.chord.label+' '));
+    const go=el('button','vs-hide','Show shapes'); go.onclick=()=>{state.finder.root=best.root;state.finder.type=best.chord.id;state.overlay='chord';save();render()};
+    line.append(go);
+  }else if(ms.length===2){
+    const [a,b]=[...ms].sort((x,y)=>x-y);
+    line.append(el('span','big',INTERVALS[pc(b-a)]),el('span','sub',(b-a>12?'compound, ':'')+'interval'));
+  }else if(ms.length>2) line.append(el('span','sub','No chord match for these notes'));
+  out.append(line);
+  const notes=el('div','sub','Notes (low \u2192 high): '+[...ms].sort((x,y)=>x-y).map(withOct).join(' \u00B7 '));
+  if(matches.length>1) notes.append(' \u00B7 also: '+matches.slice(1,4).map(x=>x.name).join(', '));
+  out.append(notes);
+}
+
+$('board').addEventListener('click',e=>{
+  const b=e.target.closest('button.cell'); if(!b||b.disabled) return;
+  const s=+b.dataset.s, f=+b.dataset.f;
+  if(selected[s]===f) delete selected[s]; else selected[s]=f;
+  play(current().notes[s]+f);
+  hit=null; renderBoard();
+});
+$('strum').onclick=()=>{selectedNotes().forEach((m,i)=>play(m,i*0.045));pushRecent()};
+$('clear').onclick=()=>{selected={};renderBoard()};
+
+$('tuning').onchange=e=>{state.tuning=e.target.value;selected={};save();render()};
+function setCapo(c){ // tapped shape moves with the capo, like re-clamping a real one
+  const d=c-state.capo, moved={}; state.capo=c;
+  for(const s in selected) if(selected[s]+d<=FRETS) moved[s]=selected[s]+d;
+  selected=moved; save(); render();
+}
+$('capoDown').onclick=()=>setCapo(Math.max(0,state.capo-1));
+$('capoUp').onclick=()=>setCapo(Math.min(12,state.capo+1));
+$('acc').onclick=()=>{state.flats=!state.flats;save();render()};
+$('sound').onclick=()=>{state.sound=state.sound==='guitar'?'piano':'guitar'; save(); renderHeader(); [52,56,59,64].forEach((m,i)=>play(m,i*0.05))};
+$('labels').onclick=()=>{state.labels={names:'intervals',intervals:'fingers'}[state.labels]||'names';save();render()};
+$('show').onchange=e=>{state.showNotes=e.target.checked;save();render()};
+$('lefty').onchange=e=>{state.lefty=e.target.checked;save();render()};
+// Shift: retune every string by semitones (e.g. -1 = everything a half step down). Frets you tapped stay put.
+$('shDown').onclick=()=>{state.shift=(state.shift||0)-1;save();render()};
+$('shUp').onclick=()=>{state.shift=(state.shift||0)+1;save();render()};
+$('shSave').onclick=()=>openEditor(true);
+
+// ---- tuning editor ----
+function openEditor(fromShift){
+  const t=saved(), sh=state.shift;
+  draft=fromShift===true
+    ? {name:`${t.name} (${sh>0?'+':''}${sh})`,notes:shifted().notes,editing:null,fromShift:true}
+    : {name:t.builtin?'':t.name,notes:[...t.notes],editing:t.builtin?null:t.name};
+  $('editor').hidden=false; $('edErr').textContent='';
+  render(); $('edName').focus();
+}
+function closeEditor(){draft=null;$('editor').hidden=true;selected={};render()}
+
+function renderEditor(){
+  if(!draft) return;
+  $('edTitle').textContent=draft.editing?`Edit \u201C${draft.editing}\u201D`
+    :draft.fromShift?'Save shifted tuning':'New tuning (from '+saved().name+')';
+  $('edName').value=draft.name;
+  $('edDelete').hidden=!draft.editing;
+  const box=$('edStrings'); box.innerHTML='';
+  const n=draft.notes.length;
+  for(let s=n-1;s>=0;s--){
+    const m=draft.notes[s], row=el('div','srow');
+    row.append(el('span','n','String '+(n-s)));
+    const note=el('select'); note.setAttribute('aria-label',`String ${n-s} note`);
+    (state.flats?FLAT:SHARP).forEach((x,i)=>note.append(new Option(x,i)));
+    note.value=pc(m);
+    const oct=el('select'); oct.setAttribute('aria-label',`String ${n-s} octave`);
+    for(let o=0;o<=7;o++) oct.append(new Option(o,o));
+    oct.value=Math.floor(m/12)-1;
+    const upd=()=>{draft.notes[s]=Math.min(MAX_MIDI,Math.max(MIN_MIDI,(+oct.value+1)*12+ +note.value));play(draft.notes[s]);render()};
+    note.onchange=upd; oct.onchange=upd;
+    const hear=el('button','','\u25B6'); hear.setAttribute('aria-label',`Play string ${n-s}`); hear.onclick=()=>play(draft.notes[s]);
+    const del=el('button','','\u2715'); del.setAttribute('aria-label',`Remove string ${n-s}`);
+    del.disabled=n<=1; del.onclick=()=>{draft.notes.splice(s,1);selected={};render()};
+    row.append(note,oct,hear,del); box.append(row);
+  }
+  $('addHigh').disabled=$('addLow').disabled=n>=MAX_STRINGS;
+}
+$('edName').oninput=e=>draft.name=e.target.value;
+$('addHigh').onclick=()=>{draft.notes.push(Math.min(MAX_MIDI,draft.notes.at(-1)+5));render()};
+$('addLow').onclick=()=>{draft.notes.unshift(Math.max(MIN_MIDI,draft.notes[0]-5));selected={};render()};
+$('edCancel').onclick=closeEditor;
+$('edSave').onclick=()=>{
+  const name=draft.name.trim();
+  if(!name) return $('edErr').textContent='Give the tuning a name.';
+  if(PRESETS.some(p=>p.name.toLowerCase()===name.toLowerCase())) return $('edErr').textContent='That name is used by a built-in tuning.';
+  const clash=state.custom.find(t=>t.name.toLowerCase()===name.toLowerCase()&&t.name!==draft.editing);
+  if(clash&&!confirm(`Replace your saved tuning \u201C${clash.name}\u201D?`)) return;
+  state.custom=state.custom.filter(t=>t!==clash&&t.name!==draft.editing);
+  state.custom.push({name,notes:[...draft.notes]});
+  state.removed=(state.removed||[]).filter(x=>x!==name.toLowerCase());
+  if(draft.fromShift) state.shift=0; // the shift is now part of the saved tuning
+  state.tuning=name; save(); closeEditor(); pushLibrary();
+};
+$('edDelete').onclick=()=>{
+  if(!confirm(`Delete \u201C${draft.editing}\u201D?`)) return;
+  state.custom=state.custom.filter(t=>t.name!==draft.editing);
+  state.removed=[...(state.removed||[]),draft.editing.toLowerCase()];
+  state.tuning='Standard'; save(); closeEditor(); pushLibrary();
+};
+$('edit').onclick=openEditor;
+
+// ---- chord finder ----
+let vCache={key:'',list:[]}, shown=36;
+function voicingsNow(){
+  const t=current(), F=state.finder;
+  const key=[t.notes,state.capo,F.root,F.type,F.stretch].join('|');
+  if(vCache.key!==key){vCache={key,list:findVoicings(t.notes,state.capo,F.root,chordById(F.type),+F.stretch)};shown=36;}
+  return vCache.list;
+}
+function stringSets(n){ // [value,label]; values are low..high string indexes
+  const sets=[['any','Any'],['4+',`${Math.min(4,n)}+ strings`]];
+  for(const k of [3,4]) if(k<n) for(let hi=n-1;hi-k+1>=0;hi--) sets.push([`${hi-k+1}-${hi}`,`Strings ${n-hi}\u2013${n-hi+k-1}`]);
+  return sets;
+}
+function passes(v,F){
+  if(F.inv!=='any'&&v.inv!==F.inv) return false;
+  if(F.pos!=='any'&&(v.low<+F.pos||v.low>+F.pos+4)) return false;
+  if(F.set==='4+') return v.count>=Math.min(4,current().notes.length);
+  if(F.set!=='any'){const [a,b]=F.set.split('-').map(Number); return v.lo===a&&v.hi===b&&v.gaps===0;}
+  return true;
+}
+function diagram(v,notes,root,fingers=state.labels==='fingers'){
+  const n=notes.length, capo=state.capo, rows=5, rh=15, top=16, L=18, R=8, W=104, H=top+rows*rh+4;
+  const sx=n>1?(W-L-R)/(n-1):0, r=Math.max(2.5,Math.min(fingers?6.5:5,sx*0.42)), fg=fingers&&fingering(v.frets,capo);
+  const base=v.high<=capo+rows?capo+1:v.low, atNut=base===capo+1;
+  const X=s=>L+(state.lefty?n-1-s:s)*sx;
+  let g='';
+  for(let i=0;i<=rows;i++){const y=top+i*rh, thick=i===0&&atNut;
+    g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${thick?(capo?'var(--accent)':'var(--nut)'):'var(--fret)'}" stroke-width="${thick?3:1}"/>`;}
+  if(fg&&fg.barre){const y=top+(fg.barre.fret-base+0.5)*rh, a=X(fg.barre.from), b=X(fg.barre.to);
+    g+=`<rect x="${Math.min(a,b)-r}" y="${y-r}" width="${Math.abs(b-a)+2*r}" height="${2*r}" rx="${r}" fill="var(--dot)" opacity="0.55"/>`;}
+  for(let s=0;s<n;s++){
+    const x=X(s), f=v.frets[s];
+    g+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${top+rows*rh}" stroke="var(--string)"/>`;
+    if(f<0) g+=`<text x="${x}" y="${top-5}" text-anchor="middle">\u00D7</text>`;
+    else if(f===capo) g+=`<circle cx="${x}" cy="${top-8}" r="3" fill="none" stroke="var(--muted)"/>`;
+    else{const y=top+(f-base+0.5)*rh;
+      g+=`<circle cx="${x}" cy="${y}" r="${r}" fill="${pc(notes[s]+f)===root?'var(--accent)':'var(--dot)'}"/>`;
+      if(fg) g+=`<text x="${x}" y="${y+3}" text-anchor="middle" class="fn">${fg.fingers[s]}</text>`;}
+  }
+  if(!atNut) g+=`<text x="2" y="${top+rh*0.75}">${base}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${g}</svg>`;
+}
+function renderFinder(){
+  const F=state.finder, t=current(), chord=chordById(F.type);
+  const root=$('fRoot'); root.innerHTML='';
+  (state.flats?FLAT:SHARP).forEach((x,i)=>root.append(new Option(x,i))); root.value=F.root;
+  const type=$('fType');
+  if(!type.options.length){
+    let grp;
+    for(const c of CHORDS){ if(!grp||grp.label!==c.group){grp=el('optgroup');grp.label=c.group;type.append(grp);} grp.append(new Option(c.label,c.id)); }
+  }
+  type.value=F.type;
+  const sets=stringSets(t.notes.length); if(!sets.some(([v])=>v===F.set)) F.set='4+';
+  $('fSet').innerHTML=''; sets.forEach(([v,l])=>$('fSet').append(new Option(l,v))); $('fSet').value=F.set;
+  $('fPos').innerHTML=''; $('fPos').append(new Option('Anywhere','any'));
+  for(const p of [0,2,3,5,7,9,10,12,14,15,17,19]) $('fPos').append(new Option(`Frets ${p}\u2013${p+4}`,p));
+  $('fPos').value=F.pos; $('fInv').value=F.inv; $('fStretch').value=F.stretch; $('fTones').checked=state.overlay==='chord';
+
+  const {all}=tonesOf(chord,F.root);
+  $('fName').textContent=chordName(F.root,chord);
+  $('fDegs').textContent=[...all].map(([p,d])=>`${noteName(p)} (${d})`).join(' \u00B7 ');
+  const list=voicingsNow().filter(v=>passes(v,F));
+  $('fCount').textContent=list.length?`${list.length} shape${list.length>1?'s':''}`:'';
+  const cards=$('cards'); cards.innerHTML='';
+  if(!list.length) cards.append(el('span','hint','No playable shapes with these filters. Try a bigger stretch or \u201CAny\u201D strings.'));
+  for(const v of list.slice(0,shown)){
+    const b=el('button','card'); b.dataset.key=v.key;
+    const name=chordName(F.root,chord,pc(v.bass));
+    b.setAttribute('aria-label',`${name}, ${invText(v.deg)}, frets ${v.frets.map(f=>f<0?'x':f).join(' ')}`);
+    b.append(el('span','cn',name));
+    b.insertAdjacentHTML('beforeend',diagram(v,t.notes,F.root));
+    b.append(el('span','cm',invText(v.deg)));
+    b.onclick=()=>applyShape(v.frets,true);
+    cards.append(b);
+  }
+  $('more').hidden=list.length<=shown;
+  renderCardsActive();
+  renderModGrid();
+}
+// Put a shape on the neck, strum it, and scroll it into view.
+function applyShape(frets,remember){
+  selected={}; frets.forEach((f,s)=>{if(f>=0) selected[s]=f}); hit=null;
+  renderBoard(); selectedNotes().forEach((m,i)=>play(m,i*0.045));
+  if(remember) pushRecent();
+  showShape(frets);
+}
+
+// ---- Orchid-style chord grid: pick one type, add any extensions ----
+const MOD_TYPES=['Major','Minor','Sus','Dim'], MOD_EXTS=['6','m7','M7','9'];
+const MOD_MAP={'Major|':'maj','Major|6':'6','Major|m7':'7','Major|M7':'maj7','Major|9':'add9','Major|6 9':'69','Major|m7 9':'9','Major|M7 9':'maj9',
+  'Minor|':'m','Minor|6':'m6','Minor|m7':'m7','Minor|M7':'mmaj7','Minor|9':'madd9','Minor|m7 9':'m9',
+  'Sus|':'sus4','Sus|m7':'7sus4','Sus|9':'sus2','Sus|m7 9':'9sus4',
+  'Dim|':'dim','Dim|6':'dim7','Dim|m7':'m7b5'};
+const modKey=(type,exts)=>type+'|'+MOD_EXTS.filter(x=>exts.includes(x)).join(' ');
+function modOf(id){const k=Object.keys(MOD_MAP).find(k=>MOD_MAP[k]===id); if(!k) return null; const [type,e]=k.split('|'); return {type,exts:e?e.split(' '):[]}}
+function renderModGrid(){
+  const g=$('fGrid'), cur=modOf(state.finder.type); g.innerHTML='';
+  for(const type of MOD_TYPES){
+    const b=el('button','',type); b.setAttribute('aria-pressed',cur?.type===type);
+    b.onclick=()=>{ // keep as many of the current extensions as this type allows
+      const exts=cur?.exts||[], keys=Object.keys(MOD_MAP).filter(k=>k.startsWith(type+'|'));
+      const score=k=>{const e=k.split('|')[1].split(' ').filter(Boolean); return e.filter(x=>exts.includes(x)).length*2-e.filter(x=>!exts.includes(x)).length};
+      pickType(MOD_MAP[keys.reduce((a,b)=>score(b)>score(a)?b:a)]);
+    };
+    g.append(b);
+  }
+  for(const x of MOD_EXTS){
+    const on=!!cur?.exts.includes(x), type=cur?.type||'Major';
+    const next=on?cur.exts.filter(e=>e!==x):[...(cur?.exts||[]),x];
+    const id=MOD_MAP[modKey(type,next)]??(on?null:MOD_MAP[modKey(type,[x])]);
+    const b=el('button','ext',x); b.setAttribute('aria-pressed',on); b.disabled=!id;
+    b.setAttribute('aria-label',`${on?'Remove':'Add'} ${x}`);
+    b.onclick=()=>pickType(id);
+    g.append(b);
+  }
+}
+// Changing chord type keeps the hand near where it is (smooth voice leading).
+function pickType(id){
+  state.finder.type=id; state.overlay='chord'; save(); render();
+  const v=nearestShape(state.finder.root,chordById(id)); if(v) applyShape(v.frets,false); else{selected={}; hit=null; renderBoard();}
+}
+
+// ---- voicings: step up/down, and the nearest shape to what you're holding ----
+const shapeDist=(a,b)=>a.reduce((d,x,s)=>d+(x<0&&b[s]<0?0:x<0||b[s]<0?2:Math.abs(x-b[s])),0);
+function shapesFor(root,chord){
+  const t=current(), F=state.finder;
+  return findVoicings(t.notes,state.capo,root,chord,+F.stretch).filter(v=>passes(v,{...F,inv:'any',pos:'any'}));
+}
+const heldFrets=()=>current().notes.map((_,s)=>s in selected?selected[s]:-1);
+function nearestShape(root,chord,cur=heldFrets()){
+  const list=shapesFor(root,chord);
+  if(!list.length) return null;
+  if(!state.smooth||cur.every(f=>f<0)) return commonShape(root,chord)||list[0];
+  // close to the hand, but a full root-position shape beats a thin one: muted inner strings, a muted top string and missing strings cost extra
+  const n=cur.length, score=v=>shapeDist(cur,v.frets)+4*v.gaps+(v.frets[n-1]<0?2:0)+2*(n-v.count)
+    +(pc(v.bass)!==root?6:0)+(v.high>state.capo+3&&v.frets.includes(state.capo)?2:0); // inversions and open strings up the neck cost a little too
+  return list.reduce((a,b)=>score(b)<score(a)?b:a);
+}
+function stepVoicing(dir){
+  const ms=selectedNotes(), best=ms.length>1?identify(ms)[0]:null, t=current();
+  const root=best?best.root:state.finder.root, chord=best?best.chord:chordById(state.finder.type);
+  const mean=fr=>{const p=fr.map((f,s)=>f<0?null:t.notes[s]+f).filter(x=>x!=null); return p.reduce((a,b)=>a+b,0)/p.length};
+  const list=shapesFor(root,chord).map(v=>({v,m:mean(v.frets)})).sort((a,b)=>a.m-b.m||a.v.bass-b.v.bass);
+  if(!list.length) return;
+  const key=heldFrets().join(','), i=list.findIndex(x=>x.v.key===key);
+  let next;
+  if(i>=0) next=i+dir;
+  else if(!ms.length) next=dir>0?0:list.length-1;
+  else{const cm=ms.reduce((a,b)=>a+b,0)/ms.length, j=list.findIndex(x=>x.m>cm); next=j<0?list.length-1:dir>0?j:j-1;}
+  applyShape(list[Math.max(0,Math.min(list.length-1,next))].v.frets,false);
+}
+$('vUp').onclick=()=>stepVoicing(1);
+$('vDown').onclick=()=>stepVoicing(-1);
+function renderCardsActive(){
+  const key=current().notes.map((_,s)=>s in selected?selected[s]:-1).join(',');
+  document.querySelectorAll('.card').forEach(c=>c.classList.toggle('active',c.dataset.key===key));
+}
+const setF=(k,v)=>{state.finder[k]=v;save();render()};
+// a new chord replaces the one on the neck
+$('fRoot').onchange=e=>{state.finder.root=+e.target.value; pickType(state.finder.type)};
+$('fType').onchange=e=>pickType(e.target.value);
+$('fTones').onchange=e=>{state.overlay=e.target.checked?'chord':'none';save();render()};
+$('fInv').onchange=e=>{shown=36;setF('inv',e.target.value)};
+$('fSet').onchange=e=>{shown=36;setF('set',e.target.value)};
+$('fPos').onchange=e=>{shown=36;setF('pos',e.target.value)};
+$('fStretch').onchange=e=>setF('stretch',+e.target.value);
+$('more').onclick=()=>{shown+=36;renderFinder()};
+
+// ---- piano strip: covers every note the neck can play ----
+function renderPiano(ms,ov){
+  const t=current(), W=26, BW=16, sel=new Set(ms), box=$('piano');
+  const lo=Math.floor(Math.min(...t.notes)/12)*12, hi=Math.min(MAX_MIDI,Math.ceil((Math.max(...t.notes)+FRETS+1)/12)*12-1);
+  box.innerHTML=''; let whites=0;
+  for(let m=lo;m<=hi;m++){
+    const black=[1,3,6,8,10].includes(pc(m)), on=sel.has(m);
+    const tone=ov&&ov.all.has(pc(m))?(pc(m)===ov.root?' tone root':' tone'):'';
+    const k=el('button','key '+(black?'black':'white')+tone+(on?' on':'')+(m===hit?' hit':''),
+      on||m===hit?noteName(m):(!black&&pc(m)===0?withOct(m):''));
+    if(black) k.style.left=(whites*W-BW/2)+'px'; else whites++;
+    k.dataset.m=m; k.setAttribute('aria-label',withOct(m)); k.setAttribute('aria-pressed',on||m===hit);
+    box.append(k);
+  }
+  box.style.width=whites*W+'px';
+}
+$('piano').addEventListener('click',e=>{
+  const k=e.target.closest('.key'); if(!k) return;
+  const m=+k.dataset.m; play(m); hit=hit===m?null:m; renderBoard();
+});
+
+// ---- recent chords: the last 4 strummed or picked shapes ----
+function heldItem(){ // the chord on the neck, as recent and favourites store it
+  const ms=selectedNotes(), best=!draft&&ms.length>1&&identify(ms)[0];
+  return best?{name:best.name,tuning:current().name,sel:{...selected},ms,best}:null;
+}
+function pushRecent(){
+  const it=heldItem(); if(!it) return; const {best,...item}=it, same=JSON.stringify(item);
+  state.recent=[item,...state.recent.filter(r=>JSON.stringify(r)!==same)].slice(0,8);
+  lastChord={root:best.root,chord:best.chord};
+  save(); renderRecent(); renderKey();
+}
+function renderRecent(){
+  const box=$('recent'); box.innerHTML='';
+  if(!state.recent.length) return;
+  box.append(el('span','sub','Recent:'));
+  for(const r of state.recent.slice(0,4)) box.append(recallButton(r));
+}
+function recallButton(r){
+  const b=el('button','',r.name+(r.tuning!==current().name?` (${r.tuning})`:''));
+  b.onclick=()=>{
+    if(draft) return;
+    if(allTunings().some(t=>t.name===r.tuning)) state.tuning=r.tuning;
+    selected={...r.sel}; hit=null;
+    const c=r.ms&&identify(r.ms)[0]; if(c) lastChord={root:c.root,chord:c.chord};
+    save(); render();
+    selectedNotes().forEach((m,i)=>play(m,i*0.045));
+  };
+  return b;
+}
+// ---- favourites: shapes you starred, kept on this device ----
+const favKey=r=>r.tuning+'|'+JSON.stringify(r.sel);
+function renderFavs(){
+  const it=heldItem(), on=!!it&&state.favs.some(r=>favKey(r)===favKey(it));
+  $('fav').disabled=!it; $('fav').setAttribute('aria-pressed',on); $('fav').innerHTML=on?'\u2605 Favourite':'\u2606 Favourite';
+  const box=$('favs'); box.innerHTML='';
+  if(!state.favs.length) return;
+  box.append(el('span','sub','Favourites:'));
+  state.favs.forEach(r=>box.append(recallButton(r)));
+}
+$('fav').onclick=()=>{
+  const it=heldItem(); if(!it) return; const {best,...item}=it, k=favKey(item);
+  state.favs=state.favs.some(r=>favKey(r)===k)?state.favs.filter(r=>favKey(r)!==k):[...state.favs,item].slice(-24);
+  save(); renderFavs();
+};
+
+// ---- scales and modes ----
+let scaleDraft=null; // semitones (0-11) chosen in "Make your own scale"
+function renderScales(){
+  const S=scaleNow();
+  const root=$('sRoot'); root.innerHTML='';
+  (state.flats?FLAT:SHARP).forEach((x,i)=>root.append(new Option(x,i))); root.value=state.scale.root;
+  const type=$('sType'); type.innerHTML=''; let grp;
+  for(const s of allScales()){ if(!grp||grp.label!==s.group){grp=el('optgroup');grp.label=s.group;type.append(grp);} grp.append(new Option(s.name,s.name)); }
+  type.value=S.name;
+  $('sShow').checked=state.overlay==='scale';
+  $('sName').textContent=noteName(state.scale.root)+' '+S.name;
+  $('sDegs').textContent=S.degs.map(({d})=>`${noteName(state.scale.root+DEG[d])} (${d})`).join(' \u00B7 ');
+  if(!scaleDraft) scaleDraft=new Set(S.degs.map(({d})=>DEG[d]%12));
+  const btns=$('sDegBtns'); btns.innerHTML='';
+  GEN.forEach((g,i)=>{
+    const b=el('button','',g); b.setAttribute('aria-pressed',scaleDraft.has(i)); b.disabled=i===0;
+    b.setAttribute('aria-label',`Degree ${g} (${noteName(state.scale.root+i)})`);
+    b.onclick=()=>{scaleDraft.has(i)?scaleDraft.delete(i):scaleDraft.add(i); play(60+state.scale.root+i); renderScales()};
+    btns.append(b);
+  });
+  $('sDel').hidden=!S.custom;
+}
+const setScale=(k,v)=>{state.scale[k]=v;state.overlay='scale';scaleDraft=null;$('sErr').textContent='';save();render()};
+$('sRoot').onchange=e=>setScale('root',+e.target.value);
+$('sType').onchange=e=>setScale('name',e.target.value);
+$('sShow').onchange=e=>{state.overlay=e.target.checked?'scale':'none';save();render()};
+$('sPlay').onclick=()=>{
+  const r=60+state.scale.root, steps=[...new Set(scaleNow().degs.map(({d})=>DEG[d]%12))].sort((a,b)=>a-b);
+  [...steps,12].forEach((s,i)=>play(r+s,i*0.22));
+};
+$('sSave').onclick=()=>{
+  const name=$('sNewName').value.trim(), err=$('sErr');
+  if(!name) return err.textContent='Give the scale a name.';
+  if(SCALES.some(s=>s.name.toLowerCase()===name.toLowerCase())) return err.textContent='That name is used by a built-in scale.';
+  if(scaleDraft.size<2) return err.textContent='Pick at least 2 degrees.';
+  const clash=state.customScales.find(s=>s.name.toLowerCase()===name.toLowerCase());
+  if(clash&&!confirm(`Replace your saved scale \u201C${clash.name}\u201D?`)) return;
+  state.customScales=state.customScales.filter(s=>s!==clash);
+  state.customScales.push({name,deg:[...scaleDraft].sort((a,b)=>a-b).map(i=>GEN[i]).join(' ')});
+  state.removed=(state.removed||[]).filter(x=>x!==name.toLowerCase());
+  $('sNewName').value=''; setScale('name',name); pushLibrary();
+};
+$('sDel').onclick=()=>{
+  const S=scaleNow(); if(!S.custom||!confirm(`Delete \u201C${S.name}\u201D?`)) return;
+  state.customScales=state.customScales.filter(s=>s.name!==S.name);
+  state.removed=[...(state.removed||[]),S.name.toLowerCase()];
+  setScale('name',SCALES[0].name); pushLibrary();
+};
+
+// ---- keys: chords in the key, what comes next, and a key guess from your chords ----
+const MAJOR_STEPS=[0,2,4,5,7,9,11], ROMAN=['I','II','III','IV','V','VI','VII'];
+// typical next chords by scale degree (0 = I), most common first
+const NEXT=[[3,4,5,1],[4,6,0],[5,3,1],[4,0,1],[0,5,3],[1,3,4],[0,2]];
+let lastChord=null; // {root, chord}: the chord the suggestions follow on from
+{const r=state.recent[0], b=r&&r.ms&&identify(r.ms)[0]; if(b) lastChord={root:b.root,chord:b.chord};}
+
+const stepsOf=S=>[...new Set(S.degs.map(({d})=>DEG[d]%12))].sort((a,b)=>a-b);
+const keyScales=()=>allScales().filter(s=>stepsOf(s).length===7);
+const keyScaleNow=()=>keyScales().find(s=>s.name===state.key.scale)||SCALES[0];
+const isMinor=c=>c.degs.some(({d})=>d==='b3');
+function chordFromPcs(root,pcs){ // the library chord with exactly these notes
+  const set=new Set(pcs.map(pc));
+  return CHORDS.find(c=>{const {all}=tonesOf(c,root); return all.size===set.size&&[...set].every(p=>all.has(p))});
+}
+const SUFFIX={dim:'\u00B0',aug:'+',m7b5:'\u00F87',dim7:'\u00B07',maj7:'maj7','7':'7',m7:'7',mmaj7:'(maj7)','maj7#5':'+maj7',aug7:'+7',maj:'',m:''};
+function diatonic(){
+  const r=state.key.root, steps=stepsOf(keyScaleNow());
+  return steps.map((st,i)=>{
+    const pick=[0,2,4,...(state.key.sevenths?[6]:[])].map(k=>steps[(i+k)%7]);
+    const root=pc(r+st), chord=chordFromPcs(root,pick.map(x=>r+x)), acc=st-MAJOR_STEPS[i];
+    const rn=(acc<0?'b'.repeat(-acc):'#'.repeat(Math.max(0,acc)))+(chord&&isMinor(chord)?ROMAN[i].toLowerCase():ROMAN[i]);
+    return {i,root,chord,rn,numeral:rn+(chord?SUFFIX[chord.id]??chord.sym:'?')};
+  });
+}
+function suggestions(dia){
+  const r=state.key.root, major=stepsOf(keyScaleNow())[2]===4, L=lastChord;
+  const has=(root,id)=>dia.some(d=>d.root===root&&d.chord&&d.chord.id===id);
+  let common=[], from='';
+  const idx=L?dia.findIndex(d=>d.root===L.root&&d.chord&&tonesOf(L.chord,L.root).all.size>=2&&[...tonesOf(L.chord,L.root).all.keys()].every(p=>tonesOf(keyScaleNow(),r).all.has(p))):-1;
+  if(idx>=0){common=NEXT[idx].map(i=>dia[i]); from=`After ${chordName(L.root,L.chord)} (${dia[idx].rn}), try:`;}
+  else if(L&&L.chord.degs.some(({d})=>d==='3')&&!L.chord.degs.some(({d})=>d==='7')){
+    const t=dia.find(d=>d.root===pc(L.root+5)); // a major or dominant chord from outside the key pulls down a fifth
+    if(t){common=[t]; from=`${chordName(L.root,L.chord)} is outside the key; it leads to:`;}
+  }
+  if(!common.length){common=[0,5,3,4].map(i=>dia[i]); from=L?`${chordName(L.root,L.chord)} isn't in this key. Common chords to start from:`:'Common chords to start from:';}
+  const spice=[];
+  for(const c of common.slice(0,2)){ // secondary dominant: the V7 of where you're heading
+    const root=pc(c.root+7); if(c.i!==0&&!has(root,'7')) spice.push({root,chord:chordById('7'),numeral:'V7/'+c.rn,why:'leads into '+chordName(c.root,c.chord||chordById('maj'))});
+  }
+  const borrow=major?[[5,'m','iv'],[8,'maj','bVI'],[10,'maj','bVII']]:[[5,'maj','IV'],[7,'7','V7']];
+  for(const [st,id,rn] of borrow) if(!has(pc(r+st),id)) spice.push({root:pc(r+st),chord:chordById(id),numeral:rn,why:'borrowed from '+(major?'minor':'major')});
+  if(common.some(c=>c.i===0)) spice.push({root:pc(r+1),chord:chordById('7'),numeral:'bII7',why:'tritone sub, leads into '+dia[0].rn});
+  return {from,common,spice:spice.slice(0,5)};
+}
+function detectKey(){
+  const found=[...state.recent.map(x=>x.ms),selectedNotes()].filter(ms=>ms&&ms.length>1).map(ms=>identify(ms)[0]).filter(Boolean);
+  if(found.length<2) return null;
+  const res=[];
+  for(let root=0;root<12;root++) for(const name of ['Major (Ionian)','Natural minor (Aeolian)']){
+    const sc=tonesOf(SCALES.find(s=>s.name===name),root).all, minorKey=name.startsWith('Natural');
+    let score=0;
+    found.forEach((f,i)=>{
+      for(const p of tonesOf(f.chord,f.root).all.keys()) score+=sc.has(p)?1:-2;
+      if(f.root===root&&isMinor(f.chord)===minorKey) score+=(i===0||i===found.length-1)?3:2; // the home chord, more so first or last
+    });
+    if(found.some(f=>f.root===pc(root+7)&&!isMinor(f.chord))) score+=2; // a major V pulls towards this home chord
+    res.push({root,name,label:noteName(root)+(minorKey?' minor':' major'),score});
+  }
+  return res.sort((a,b)=>b.score-a.score).slice(0,2);
+}
+function prefersFlats(root,S){ // spell the key so each letter appears once (F major: Bb, not A#)
+  const pcs=S.degs.map(({d})=>pc(root+DEG[d])), dup=names=>pcs.length-new Set(pcs.map(p=>names[p][0])).size;
+  const s=dup(SHARP), f=dup(FLAT); return f<s||(f===s&&[5,10,3,8,1].includes(root));
+}
+function setKey(root,scale){
+  state.key.root=root; if(scale) state.key.scale=scale;
+  state.flats=prefersFlats(root,keyScaleNow()); save(); render();
+}
+function keyChordButton(c,cls){
+  const b=el('button','kc'+(cls||''));
+  const fl=state.flats; if(/^[b#]/.test(c.numeral)) state.flats=c.numeral[0]==='b'; // bVI reads Eb, not D#
+  const name=c.chord?chordName(c.root,c.chord):noteName(c.root)+'?'; state.flats=fl;
+  b.append(el('span','rn',c.numeral),el('span','cn',name));
+  b.title=c.why||''; b.setAttribute('aria-label',`${c.numeral}: ${name}${c.why?', '+c.why:''}`);
+  b.disabled=!c.chord;
+  b.onclick=()=>{
+    lastChord={root:c.root,chord:c.chord};
+    state.finder.root=c.root; state.finder.type=c.chord.id; state.overlay='chord'; save(); render();
+    const v=nearestShape(c.root,c.chord); // smooth voice leading: the shape closest to what you're holding
+    if(v) applyShape(v.frets,true); else c.chord.degs.forEach(({d},i)=>play(48+c.root+DEG[d],i*0.04));
+    if(v&&state.view==='song'&&state.progAuto) addToSong(); // songwriting: tapping a key chord writes it down
+  };
+  if(state.finder.root===c.root&&c.chord&&state.finder.type===c.chord.id) b.classList.add('active');
+  return b;
+}
+function renderKey(){
+  const root=$('kRoot'); root.innerHTML='';
+  (state.flats?FLAT:SHARP).forEach((x,i)=>root.append(new Option(x,i))); root.value=state.key.root;
+  const type=$('kScale'); type.innerHTML=''; let grp;
+  for(const s of keyScales()){ if(!grp||grp.label!==s.group){grp=el('optgroup');grp.label=s.group;type.append(grp);} grp.append(new Option(s.name,s.name)); }
+  type.value=keyScaleNow().name; $('k7').checked=state.key.sevenths; $('smooth').checked=state.smooth;
+
+  const dia=diatonic(), sug=suggestions(dia), row=$('kChords'); row.innerHTML='';
+  for(const c of dia) row.append(keyChordButton(c,lastChord&&c.root===lastChord.root?' last':''));
+  $('kNextLabel').textContent=sug.from;
+  const next=$('kNext'); next.innerHTML='';
+  for(const c of sug.common) next.append(keyChordButton(c));
+  for(const c of sug.spice) next.append(keyChordButton(c,' spice'));
+
+  const det=$('kDetect'); det.innerHTML='';
+  const guess=detectKey();
+  if(guess){
+    det.append('Your chords sound like ');
+    guess.forEach((g,i)=>{ if(i) det.append(' or ');
+      const b=el('button','',g.label); b.onclick=()=>setKey(g.root,g.name); det.append(b); });
+  }
+}
+$('kRoot').onchange=e=>setKey(+e.target.value);
+$('kScale').onchange=e=>setKey(state.key.root,e.target.value);
+$('k7').onchange=e=>{state.key.sevenths=e.target.checked;save();render()};
+$('smooth').onchange=e=>{state.smooth=e.target.checked;save()};
+
+// ---- tab converter: note tab, chord shapes (x32010) and chord sheets ----
+const TAB_CHARS=/^[-0-9|hpbrstxX\/\\~()<>.^=*:'"\s]+$/;
+function tabLine(line){ // the tab part of a line like "e|--3--|", or null
+  const m=/^\s*([A-Ga-g][#b]?\d?)?\s*([|:])(.*)$/.exec(line);
+  if(m&&TAB_CHARS.test(m[3])&&m[3].includes('-')) return m[3]; // "e|-0-|" counts, so short chord blocks work
+  const t=line.trim();
+  if(t.length>=12&&TAB_CHARS.test(t)&&(t.match(/-/g)||[]).length>=t.length/2) return t;
+  return null;
+}
+// One tab block (top line = highest string) -> [{notes:[{p,s,suf}]}|{bar:true}] in time order.
+function parseBlock(lines,src,capo){
+  const n=src.length, byCol=new Map(), bars=new Set(), digit=c=>c>='0'&&c<='9';
+  lines.forEach((ln,j)=>{
+    const s=n-1-j;
+    for(let c=0;c<ln.length;c++){
+      if(ln[c]==='|'&&j===0){bars.add(c);continue;}
+      if(!digit(ln[c])||digit(ln[c-1]||'')) continue;
+      let e=c+1; if(digit(ln[e]||'')) e++;
+      const f=+ln.slice(c,e), suf=[];
+      while(e<ln.length&&/[hpbrst\/\\~]/.test(ln[e])){ // techniques; a bend/release target is kept relative to the fret
+        const op=ln[e++];
+        if((op==='b'||op==='r')&&digit(ln[e]||'')){let k=e; while(digit(ln[k]||'')) k++; suf.push({op,delta:+ln.slice(e,k)-f}); e=k;}
+        else suf.push({op});
+      }
+      if(!byCol.has(c)) byCol.set(c,[]);
+      byCol.get(c).push({p:src[s]+capo+f,s,suf});
+      c=e-1;
+    }
+  });
+  const items=[];
+  for(const c of [...new Set([...byCol.keys(),...bars])].sort((a,b)=>a-b)){
+    if(byCol.has(c)) items.push({notes:byCol.get(c),col:c});
+    else if(items.length&&!items.at(-1).bar) items.push({bar:true,col:c});
+  }
+  while(items.length&&items.at(-1).bar) items.pop();
+  return items;
+}
+// Every way to play these pitches at once in the target tuning, cheapest first.
+function placeEvent(notes,tgt,capo){
+  const out=[], cur=[], used=new Set();
+  const opts=notes.map(x=>tgt.map((o,s)=>({s,f:x.p-o,suf:x.suf||[],from:x.s})).filter(c=>c.f>=capo&&c.f<=FRETS));
+  (function dfs(i){
+    if(out.length>400) return;
+    if(i===notes.length){
+      const fr=cur.filter(c=>c.f>capo).map(c=>c.f), lo=Math.min(...fr), hi=Math.max(...fr);
+      if(fr.length&&hi-lo>3) return; // one hand: a 4-fret span
+      out.push({pos:[...cur],hand:fr.length?(lo+hi)/2:null,cost:(fr.length?hi-lo:0)*0.5+fr.reduce((a,f)=>a+f-capo,0)*0.05});
+      return;
+    }
+    for(const c of opts[i]) if(!used.has(c.s)){used.add(c.s);cur.push(c);dfs(i+1);cur.pop();used.delete(c.s);}
+  })(0);
+  return out.sort((a,b)=>a.cost-b.cost).slice(0,40);
+}
+// Pick a placement for every event so the hand moves as little as possible (shortest path through the choices).
+function refret(items,tgt,capo,warn){
+  const evs=items.filter(x=>x.notes), lo=Math.min(...tgt)+capo, hi=Math.max(...tgt)+FRETS;
+  for(const e of evs){
+    for(const x of e.notes){
+      let moved=0; while(x.p<lo){x.p+=12;moved++} while(x.p>hi){x.p-=12;moved--}
+      if(moved) warn.add(moved>0?'Some notes were below your lowest string and moved up an octave.':'Some notes were too high and moved down an octave.');
+    }
+    if(e.notes.length>tgt.length){e.notes=e.notes.slice(-tgt.length);e.lost=true;}
+    e.cands=placeEvent(e.notes,tgt,capo);
+    const id=!e.cands.length&&e.notes.length>=3&&identify(e.notes.map(x=>x.p))[0];
+    if(id){ // a full chord that won't fit note-for-note: use shapes of the same chord instead
+      const bass=pc(Math.min(...e.notes.map(x=>x.p)));
+      e.cands=findVoicings(tgt,capo,id.root,id.chord,4).slice(0,60).map(v=>{const fr=v.frets.map((f,s)=>({s,f,suf:[]})).filter(x=>x.f>=0);
+          return {pos:fr,hand:v.high>capo?(v.low+v.high)/2:null,cost:(v.high-v.low)*0.5+(pc(v.bass)===bass?0:2)+(v.count<Math.min(4,tgt.length)?2:0)}});
+      if(e.cands.length){e.revoiced=true; warn.add('Some chords were re-voiced to fit your tuning: same chord, different notes.');}
+    }
+    while(!e.cands.length&&e.notes.length>1){e.notes.splice(Math.floor(e.notes.length/2),1);e.lost=true;e.cands=placeEvent(e.notes,tgt,capo);}
+    if(e.lost) warn.add('Some chords could not fit in one hand position and lost a note; they are marked * in the tab.');
+    if(!e.cands.length) e.cands=[{pos:[],hand:null,cost:0}];
+  }
+  // hammer-ons, pull-offs and slides must land on the same string as the note they come from
+  const legato=(q,c)=>{let pen=0; for(const a of q.pos) if(a.suf.length&&/[hps\/\\]/.test(a.suf.at(-1).op)){
+    const b=c.pos.find(x=>x.from===a.from); if(b&&b.s!==a.s) pen+=20;} return pen;};
+  let prev=null;
+  for(const e of evs){
+    for(const c of e.cands){
+      c.total=c.cost; c.back=null;
+      if(prev){
+        let best=Infinity;
+        for(const q of prev){const t=q.total+(q.handEff==null||c.hand==null?0:Math.abs(q.handEff-c.hand)*0.6)+legato(q,c); if(t<best){best=t;c.back=q}}
+        c.total+=best;
+      }
+      c.handEff=c.hand??c.back?.handEff??null; // open strings keep the hand where it was
+    }
+    prev=e.cands;
+  }
+  let c=prev&&prev.reduce((a,b)=>a.total<=b.total?a:b);
+  for(let i=evs.length-1;i>=0;i--){evs[i].pick=c; c=c.back;}
+}
+const sufText=x=>x.suf.map(t=>t.delta==null?t.op:t.op+(x.f+t.delta)).join('');
+function renderBlock(items,tgt){
+  const n=tgt.length, labels=tgt.map(noteName), lw=Math.max(...labels.map(l=>l.length));
+  const rows=labels.map(l=>l.padEnd(lw)+'|');
+  for(const it of items){
+    if(it.bar){rows.forEach((_,s)=>rows[s]+='|');continue;}
+    const cell=Array(n).fill('');
+    for(const x of it.pick.pos) cell[x.s]=x.f+sufText(x)+(it.lost?'*':'');
+    const w=Math.max(1,...cell.map(c=>c.length));
+    rows.forEach((_,s)=>rows[s]+='-'+cell[s].padEnd(w,'-')+'-');
+  }
+  return rows.map(r=>r+'|').reverse(); // highest string on top
+}
+
+const CHORD_ALIASES={'':'maj',M:'maj',maj:'maj',m:'m',min:'m','-':'m',dim:'dim','\u00B0':'dim',o:'dim',aug:'aug','+':'aug',
+  sus:'sus4',sus4:'sus4',sus2:'sus2','5':'5','6':'6',m6:'m6','6/9':'69','69':'69',add9:'add9',add2:'add9',madd9:'madd9','m(add9)':'madd9',
+  maj7:'maj7',M7:'maj7','\u0394':'maj7','\u03947':'maj7','7':'7',m7:'m7',min7:'m7','-7':'m7',m7b5:'m7b5','\u00F8':'m7b5','\u00F87':'m7b5',
+  dim7:'dim7','\u00B07':'dim7',o7:'dim7',mmaj7:'mmaj7','m(maj7)':'mmaj7',mM7:'mmaj7','7sus4':'7sus4','7sus':'7sus4',
+  '7#5':'aug7','+7':'aug7',aug7:'aug7','maj7#5':'maj7#5','7b5':'7b5',maj9:'maj9','9':'9',m9:'m9','9sus4':'9sus4',
+  '11':'11',m11:'m11','maj7#11':'maj7#11','13':'13',m13:'m13',maj13:'maj13','7b9':'7b9','7#9':'7#9','7#11':'7#11',
+  '7b13':'7b13','9#11':'9#11','13b9':'13b9','7#5#9':'7#5#9'};
+function parseChord(tok){ // "F#m7/C#" -> {root, chord, bass}
+  const x=/^([A-G])([#b]?)(.*?)(?:\/([A-G][#b]?))?$/.exec(tok); if(!x) return null;
+  const id=CHORD_ALIASES[x[3]]; if(id==null) return null;
+  return {root:pc(SHARP.indexOf(x[1])+(x[2]==='#'?1:x[2]==='b'?-1:0)),chord:chordById(id),bass:x[4]?pc(parseNote(x[4]+'4')):null};
+}
+function parseShape(tok,n){ // "x32010" or "x-3-2-0-1-0", low string first
+  const parts=/^[xX0-9]+$/.test(tok)&&tok.length===n?[...tok]:tok.split(/[-.]/);
+  if(parts.length!==n||!parts.every(x=>/^([xX]|\d{1,2})$/.test(x))) return null;
+  const fr=parts.map(x=>/x/i.test(x)?-1:+x);
+  return fr.filter(f=>f>=0).length>=2&&fr.every(f=>f<=FRETS)?fr:null;
+}
+const shapeText=fr=>fr.map(f=>f<0?'x':f).join(fr.some(f=>f>9)?'-':'');
+const spanOf=frets=>{const fr=frets.filter(f=>f>state.capo); return {frets,low:fr.length?Math.min(...fr):state.capo,high:fr.length?Math.max(...fr):state.capo}};
+function bestShape(root,chord,bass,tgt,capo,near,prev){
+  let vs=findVoicings(tgt,capo,root,chord,4);
+  const full=vs.filter(v=>v.count>=Math.min(4,tgt.length)); if(full.length) vs=full;
+  if(bass!=null){const b=vs.filter(v=>pc(v.bass)===bass); if(b.length) vs=b;}
+  if(near!=null) vs=[...vs].sort((a,b)=>Math.abs(a.low-near)-Math.abs(b.low-near));
+  else if(prev) vs=[...vs].sort((a,b)=>shapeDist(prev,a.frets)-shapeDist(prev,b.frets)); // smooth voice leading
+  return vs[0]||null;
+}
+
+// Playback timing for one tab block: plain tab has no rhythm, so the dash spacing decides it.
+// The most common gap counts as an eighth note (half a beat); bar lines take no time.
+function timeBlock(items,tgt,bar){
+  const out=[], gaps=[];
+  items.forEach((x,i)=>{
+    if(x.bar){bar++; return;}
+    const fr=Array(tgt.length).fill(-1); x.pick.pos.forEach(p=>fr[p.s]=p.f);
+    let g=null; for(let j=i+1;j<items.length;j++){ if(items[j].notes){g=items[j].col-x.col-(j-i-1); break;} }
+    if(g!=null) gaps.push(g);
+    out.push({ms:x.pick.pos.map(p=>tgt[p.s]+p.f),frets:fr,gap:g,bar});
+  });
+  const sorted=[...gaps].sort((a,b)=>a-b), unit=sorted[Math.floor(sorted.length/2)]||2;
+  for(const e of out){e.beats=Math.max(0.25,Math.min(4,(e.gap??unit)/unit*0.5)); delete e.gap;}
+  return out;
+}
+// Pure conversion: text in -> converted text, chords found, playable events, warnings.
+function convertTabText(text,src,scapo,tgt,capo){
+  const warn=new Set(), chords=new Map(), events=[], out=[], lines=text.split(/\r?\n/);
+  let prevShape=null, bar=1; // with smooth voice leading, each sheet chord sits near the one before
+  const addChord=(name,c,v)=>{
+    if(chords.has(name)) return;
+    v=v||bestShape(c.root,c.chord,c.bass,tgt,capo,null,state.smooth?prevShape:null);
+    if(v){chords.set(name,{...c,v}); prevShape=v.frets;} else warn.add(`No playable shape for ${name} in this tuning.`);
+  };
+  for(let i=0;i<lines.length;){
+    let j=i; const block=[];
+    while(j<lines.length&&tabLine(lines[j])!=null){block.push(tabLine(lines[j]));j++}
+    if(block.length>=2){
+      if(block.length%src.length){
+        warn.add(`A tab block has ${block.length} lines, but the "written for" tuning has ${src.length} strings.`);
+        out.push(...lines.slice(i,j));
+      } else for(let k=0;k<block.length;k+=src.length){
+        const items=parseBlock(block.slice(k,k+src.length),src,scapo);
+        refret(items,tgt,capo,warn);
+        events.push(...timeBlock(items,tgt,bar)); bar=(events.at(-1)?.bar??bar)+1;
+        out.push(...renderBlock(items,tgt));
+      }
+      i=j; continue;
+    }
+    const line=lines[i++];
+    const toks=line.trim().split(/\s+/).filter(t=>t&&!/^(\|+|x\d+|\(x\d+\)|N\.?C\.?|%|-+|\/)$/i.test(t)).map(t=>t.replace(/^\((.*)\)$/,'$1'));
+    const parsed=toks.map(parseChord);
+    if(toks.length&&parsed.every(Boolean)) parsed.forEach((c,k)=>addChord(toks[k],c)); // a line of chord names
+    for(const m of line.matchAll(/\[([^\]\s]+)\]/g)){const c=parseChord(m[1]); if(c) addChord(m[1],c);} // [C] inside lyrics
+    out.push(line.replace(/\S+/g,tok=>{ // chord shapes like x32010
+      const fr=parseShape(tok,src.length); if(!fr) return tok;
+      const ms=fr.map((f,s)=>f<0?null:src[s]+scapo+f).filter(x=>x!=null), bass=pc(Math.min(...ms)), id=identify(ms)[0];
+      const near=Math.min(...fr.filter(f=>f>0).map(f=>f+scapo),99);
+      let v=id&&bestShape(id.root,id.chord,bass,tgt,capo,near===99?capo:near);
+      if(!v){const c=placeEvent(ms.map(p=>({p})),tgt,capo)[0]; if(c){const f=Array(tgt.length).fill(-1); c.pos.forEach(x=>f[x.s]=x.f); v=spanOf(f);}}
+      if(!v){warn.add(`Couldn't fit ${tok} in this tuning.`);return tok;}
+      if(id) addChord(id.name,{root:id.root,chord:id.chord,bass},v);
+      events.push({ms:v.frets.map((f,s)=>f<0?null:tgt[s]+f).filter(x=>x!=null),frets:v.frets,beats:4,bar:bar++});
+      return shapeText(v.frets);
+    }));
+  }
+  return {text:out.join('\n'),chords,events,warn:[...warn]};
+}
+
+let tabEvents=[];
+function renderTabSource(){
+  const sel=$('tSrc'); sel.innerHTML='';
+  allTunings().forEach(t=>sel.append(new Option(t.name,t.name)));
+  sel.value=allTunings().some(t=>t.name===state.tab.src)?state.tab.src:'Standard';
+  $('tCapo').value=state.tab.capo; if(!$('tIn').value) $('tIn').value=state.tab.text;
+  const saved=$('tSaved'); saved.innerHTML=''; saved.append(new Option(state.savedTabs.length?'Pick a saved tab':'None saved yet',''));
+  state.savedTabs.forEach(x=>saved.append(new Option(x.name,x.name)));
+  saved.value=state.savedTabs.some(x=>x.name===state.tab.name)?state.tab.name:'';
+  $('tDel').disabled=!saved.value;
+  if(document.activeElement!==$('tName')) $('tName').value=saved.value;
+}
+$('tSaved').onchange=e=>{
+  const x=state.savedTabs.find(x=>x.name===e.target.value); if(!x) return;
+  state.tab={name:x.name,src:x.src,capo:x.capo,text:x.text}; $('tIn').value=x.text; save(); renderTabSource(); $('tGo').click();
+};
+$('tSave').onclick=()=>{
+  const name=$('tName').value.trim().slice(0,40), text=$('tIn').value.slice(0,20000);
+  if(!name||!text.trim()) return $('tWarn').textContent='Paste a tab and give it a name to save it.';
+  const clash=state.savedTabs.find(x=>x.name.toLowerCase()===name.toLowerCase());
+  if(clash&&clash.name!==state.tab.name&&!confirm(`Replace your saved tab \u201C${clash.name}\u201D?`)) return;
+  const x={name,src:$('tSrc').value,capo:Math.max(0,Math.min(12,+$('tCapo').value||0)),text};
+  state.savedTabs=[...state.savedTabs.filter(t=>t!==clash),x].sort((a,b)=>a.name.localeCompare(b.name));
+  state.removed=(state.removed||[]).filter(r=>r!==name.toLowerCase());
+  state.tab={...x}; $('tWarn').textContent='Saved \u201C'+name+'\u201D.'; save(); renderTabSource(); pushLibrary();
+};
+$('tDel').onclick=()=>{
+  const name=$('tSaved').value; if(!name||!confirm(`Delete the saved tab \u201C${name}\u201D?`)) return;
+  state.savedTabs=state.savedTabs.filter(x=>x.name!==name); state.removed=[...(state.removed||[]),name.toLowerCase()];
+  delete state.tab.name; save(); renderTabSource(); pushLibrary();
+};
+$('tGo').onclick=()=>{
+  state.tab={name:state.tab.name,src:$('tSrc').value,capo:Math.max(0,Math.min(12,+$('tCapo').value||0)),text:$('tIn').value.slice(0,20000)}; save();
+  const src=(allTunings().find(t=>t.name===state.tab.src)||PRESETS[0]).notes, t=current();
+  const r=convertTabText(state.tab.text,src,state.tab.capo,t.notes,state.capo);
+  tabEvents=r.events;
+  $('tWarn').textContent=r.warn.join(' ');
+  $('tOutWrap').hidden=false;
+  $('tOutTitle').textContent=`For ${t.name}${state.shift?` (shift ${state.shift>0?'+':''}${state.shift})`:''}${state.capo?', capo '+state.capo:''}`;
+  $('tOut').value=r.text; stopTabPlay(); renderTabPlay();
+  const cards=$('tChords'); cards.innerHTML='';
+  for(const [name,c] of r.chords){
+    const b=el('button','card'); b.append(el('span','cn',name));
+    b.insertAdjacentHTML('beforeend',diagram(c.v,t.notes,c.root));
+    b.append(el('span','cm',shapeText(c.v.frets)));
+    b.setAttribute('aria-label',`${name}, frets ${c.v.frets.map(f=>f<0?'x':f).join(' ')}`);
+    b.onclick=()=>{selected={}; c.v.frets.forEach((f,s)=>{if(f>=0) selected[s]=f}); renderBoard(); selectedNotes().forEach((m,i)=>play(m,i*0.045)); pushRecent();};
+    cards.append(b);
+  }
+};
+$('tCopy').onclick=()=>{
+  const o=$('tOut'); o.select();
+  navigator.clipboard?.writeText(o.value).catch(()=>document.execCommand('copy')) ?? document.execCommand('copy');
+};
+// ---- tab playback: notes in time, a cursor on the neck, tempo and a bar loop ----
+let tabPlay=null;
+const lastBar=()=>tabEvents.at(-1)?.bar||1;
+function renderTabPlay(){
+  const P=state.tabPlay, n=lastBar();
+  $('tPlay').disabled=!tabEvents.length; $('tPlay').innerHTML=tabPlay?'&#x25A0; Stop':'&#x25B6; Play';
+  $('tBpm').value=P.bpm; $('tLoop').checked=P.loop;
+  $('tFrom').max=$('tTo').max=n; $('tFrom').value=Math.min(P.from,n); $('tTo').value=Math.min(Math.max(P.to,P.from),n);
+  $('tFrom').disabled=$('tTo').disabled=!P.loop;
+  if(!tabPlay) $('tPos').textContent=tabEvents.length?`${n} bar${n>1?'s':''}`:'';
+}
+function stopTabPlay(){ if(tabPlay){clearInterval(tabPlay.timer); tabPlay=null;} renderTabPlay(); }
+function startTabPlay(){
+  stopTabPlay(); stopSong(); audio();
+  const P=state.tabPlay, from=Math.min(P.from,lastBar()), to=Math.max(from,Math.min(P.to,lastBar()));
+  const list=P.loop?tabEvents.filter(e=>e.bar>=from&&e.bar<=to):tabEvents;
+  if(!list.length) return;
+  const tp={i:0,next:ctx.currentTime+0.1,list};
+  tp.timer=setInterval(()=>{
+    while(tabPlay===tp&&tp.next<ctx.currentTime+0.12){
+      if(tp.i>=list.length){
+        if(!state.tabPlay.loop){const t=tp.next; clearInterval(tp.timer); atTime(t,()=>{if(tabPlay===tp) stopTabPlay()}); return;}
+        tp.i=0;
+      }
+      const e=list[tp.i++], t=tp.next;
+      strumAt(e.ms,t);
+      atTime(t,()=>{if(tabPlay!==tp) return; showFrets(e.frets); $('tPos').textContent=`Bar ${e.bar} of ${lastBar()}`;});
+      tp.next+=e.beats*60/state.tabPlay.bpm; // tempo changes apply at once
+    }
+  },25);
+  tabPlay=tp; renderTabPlay();
+}
+$('tPlay').onclick=()=>tabPlay?stopTabPlay():startTabPlay();
+const setTP=(k,v)=>{state.tabPlay[k]=v; save(); renderTabPlay()};
+$('tBpm').onchange=e=>{const v=Math.round(+e.target.value); setTP('bpm',v>=20&&v<=240?v:state.tabPlay.bpm)};
+$('tLoop').onchange=e=>setTP('loop',e.target.checked);
+$('tFrom').onchange=e=>{const v=Math.max(1,Math.round(+e.target.value)||1); state.tabPlay.from=v; if(state.tabPlay.to<v) state.tabPlay.to=v; save(); renderTabPlay()};
+$('tTo').onchange=e=>setTP('to',Math.max(state.tabPlay.from,Math.round(+e.target.value)||1));
+
+// ---- tuner: the mic, autocorrelation pitch detection, matched to the strings of the current tuning ----
+// Returns the frequency of a periodic sound in buf, or null for silence or noise.
+function detectPitch(buf,sr){
+  let rms=0; for(let i=0;i<buf.length;i++) rms+=buf[i]*buf[i];
+  if(Math.sqrt(rms/buf.length)<0.01) return null;
+  const minLag=Math.floor(sr/1500), maxLag=Math.min(Math.floor(sr/28),(buf.length>>1)-2), n=buf.length-maxLag-1, c=new Float32Array(maxLag+2);
+  for(let lag=minLag;lag<=maxLag+1;lag++){
+    let s=0,e1=0,e2=0;
+    for(let i=0;i<n;i++){const a=buf[i],b=buf[i+lag]; s+=a*b; e1+=a*a; e2+=b*b;}
+    c[lag]=s/(Math.sqrt(e1*e2)||1);
+  }
+  let max=0; for(let l=minLag;l<=maxLag;l++) if(c[l]>max) max=c[l];
+  if(max<0.6) return null;
+  for(let l=minLag+1;l<=maxLag;l++) if(c[l]>=0.9*max&&c[l]>=c[l-1]&&c[l]>=c[l+1]){ // the first strong peak, not an octave below
+    const a=c[l-1],b=c[l],d=c[l+1], den=a-2*b+d, sh=den?(a-d)/(2*den):0;
+    return sr/(l+sh);
+  }
+  return null;
+}
+let tuner=null;
+const centsOff=(hz,m)=>1200*Math.log2(hz/freq(m));
+const TUNER_URL='https://c6082080-hue.github.io/fretboard-tool/';
+// the Apps Script copy can't use the mic, so it links here with its tuning, e.g. #tuner=40.45.50.55.59.64
+function parseTunerHash(h){
+  const m=/^#tuner(?:=([0-9.]+))?$/.exec(h||''); if(!m) return null; if(!m[1]) return [];
+  const n=m[1].split('.').map(Number);
+  return n.length>=4&&n.length<=8&&n.every(x=>Number.isInteger(x)&&x>=MIN_MIDI&&x<=MAX_MIDI)?n:[];
+}
+const tunerHash=parseTunerHash(location.hash);
+function renderTuner(hz){
+  const t=tunerHash?.length?{notes:tunerHash}:current(), row=$('tuStrings');
+  if(window.google?.script?.run){const a=$('tuLive'); a.hidden=false; a.href=TUNER_URL+'#tuner='+current().notes.join('.');}
+  if(row.childElementCount!==t.notes.length||row.dataset.t!==t.notes.join()){
+    row.innerHTML=''; row.dataset.t=t.notes.join();
+    t.notes.forEach((m,s)=>{const b=el('button','',noteName(m)+(Math.floor(m/12)-1)); b.title='Play this string\u2019s note'; b.onclick=()=>play(m); row.append(b);});
+  }
+  const btns=[...row.children]; btns.forEach(b=>b.classList.remove('near','ok'));
+  $('tuStart').textContent=tuner?'Stop tuner':'Start tuner';
+  if(hz==null){ if(!tuner){$('tuNote').textContent='-'; $('tuCents').textContent=''; $('tuNeedle').style.left='50%';} return; }
+  let s=0; t.notes.forEach((m,i)=>{if(Math.abs(centsOff(hz,m))<Math.abs(centsOff(hz,t.notes[s]))) s=i});
+  const near=Math.round(69+12*Math.log2(hz/440)), c=centsOff(hz,t.notes[s]), str=Math.abs(c)<150; // within 1.5 semitones of a string
+  const shown=str?c:centsOff(hz,near), ok=Math.abs(shown)<=5;
+  $('tuNote').textContent=noteName(str?t.notes[s]:near);
+  $('tuNeedle').style.left=(50+Math.max(-50,Math.min(50,shown))).toFixed(1)+'%'; $('tuNeedle').classList.toggle('ok',ok);
+  $('tuCents').textContent=`${hz.toFixed(1)} Hz \u00B7 ${ok?'in tune':(shown>0?'+':'')+Math.round(shown)+' cents'+(shown>0?' (sharp)':' (flat)')}${str?' \u00B7 string '+(t.notes.length-s):''}`;
+  if(str) btns[s].classList.add(ok?'ok':'near');
+}
+async function startTuner(){
+  $('tuMsg').textContent='';
+  try{
+    audio();
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const an=ctx.createAnalyser(); an.fftSize=4096; ctx.createMediaStreamSource(stream).connect(an);
+    const buf=new Float32Array(an.fftSize), tu={stream,hist:[]};
+    tu.timer=setInterval(()=>{
+      an.getFloatTimeDomainData(buf); const hz=detectPitch(buf,ctx.sampleRate);
+      if(hz){tu.hist=[...tu.hist.slice(-2),hz]; renderTuner([...tu.hist].sort((a,b)=>a-b)[tu.hist.length>>1]);} // median of 3 steadies the needle
+    },90);
+    tuner=tu; renderTuner(null);
+  }catch(e){
+    $('tuMsg').textContent=isRemote()
+      ?'The microphone is blocked here: Google no longer lets Apps Script pages use it. Use the live tuner link, or tune by ear with the string buttons.'
+      :'No microphone access ('+(e.name||'error')+'). Allow the mic for this page in the browser and try again.';
+  }
+}
+function stopTuner(){ if(!tuner) return; clearInterval(tuner.timer); tuner.stream.getTracks().forEach(t=>t.stop()); tuner=null; renderTuner(null); }
+$('tuStart').onclick=()=>tuner?stopTuner():startTuner();
+
+// ---- shared: put a shape on the neck without sound ----
+const notesOf=fr=>fr.map((f,s)=>f<0?null:current().notes[s]+f).filter(x=>x!=null);
+function showFrets(fr){selected={}; fr.forEach((f,s)=>{if(f>=0) selected[s]=f}); hit=null; renderBoard(); showShape(fr)}
+function showShape(fr){ // scroll the neck sideways only (never the page) so the whole shape is in view
+  const on=fr.filter(f=>f>=0), wrap=document.querySelector('.board-wrap'); if(!on.length||!wrap) return;
+  const r=[Math.min(...on)-1,Math.max(...on)+1].map(f=>document.querySelector(`button.cell[data-f="${Math.max(0,Math.min(FRETS,f))}"]`)?.getBoundingClientRect()).filter(Boolean);
+  if(!r.length) return;
+  const w=wrap.getBoundingClientRect(), L=Math.min(...r.map(x=>x.left)), R=Math.max(...r.map(x=>x.right));
+  let d=R>w.right?R-w.right:0; if(L-d<w.left) d=L-w.left;
+  wrap.scrollLeft+=d;
+}
+
+// ---- progression builder (Songwriting view) ----
+let prog=null, songTimer=null; // prog: the song being played back
+function songNow(){
+  if(!state.songs.length) state.songs.push({name:'My song',bpm:90,chords:[]});
+  if(!(state.songIdx<state.songs.length)) state.songIdx=0;
+  return state.songs[state.songIdx];
+}
+function songChanged(){save(); renderProg(); clearTimeout(songTimer); songTimer=setTimeout(pushLibrary,1500)} // one sheet save per burst of edits
+function uniqueSongName(base){let n=base, i=2; while(state.songs.some(s=>s.name.toLowerCase()===n.toLowerCase())) n=base+' '+i++; return n}
+// The chord's saved shape, or the nearest shape of the same chord if the tuning, shift or capo changed since.
+// shortcut: a re-voiced slash chord loses its bass note; pass the bass to bestShape if that matters.
+function slotFrets(c){
+  const t=current();
+  if(c.tun===t.notes.join(' ')&&c.capo===state.capo) return c.frets;
+  const b=identify(c.ms)[0], v=b&&nearestShape(b.root,b.chord); return v?v.frets:null;
+}
+function addToSong(){
+  const ms=selectedNotes(), best=!draft&&ms.length>1&&identify(ms)[0];
+  if(!best) return $('pHint').textContent='Fret a chord on the neck first.';
+  songNow().chords.push({name:best.name,tun:current().notes.join(' '),capo:state.capo,frets:heldFrets(),ms,beats:4});
+  $('pHint').textContent=''; songChanged();
+}
+function renderProg(){
+  const song=songNow(), t=current(), sel=$('pSong'); sel.innerHTML='';
+  state.songs.forEach((s,i)=>sel.append(new Option(s.name,i))); sel.value=state.songIdx;
+  if(document.activeElement!==$('pName')) $('pName').value=song.name;
+  $('pAuto').checked=state.progAuto; $('pBpm').value=song.bpm;
+  $('pLoop').checked=!!state.progLoop; $('pClick').checked=state.progClick!==false;
+  $('pPlay').textContent=prog?'\u25A0 Stop':'\u25B6 Play'; $('pPlay').disabled=!prog&&!song.chords.length;
+  const box=$('pSlots'); box.innerHTML=''; renderTabs(); renderStrum(); renderIdeas();
+  if(!song.chords.length) box.append(el('span','hint','Fret a chord and press \u201C+ Add chord on neck\u201D, or tap chords in the Key panel.'));
+  song.chords.forEach((c,i)=>{
+    const slot=el('div','slot'+(prog&&prog.i===i?' playing':'')), fr=slotFrets(c);
+    const name=el('button','sname',c.name); name.title='Show on the neck'; name.disabled=!fr;
+    name.onclick=()=>applyShape(fr,false);
+    slot.append(name);
+    if(fr){const f=fr.filter(x=>x>state.capo), lo=f.length?Math.min(...f):state.capo, hi=f.length?Math.max(...f):state.capo;
+      slot.insertAdjacentHTML('beforeend',diagram({frets:fr,low:lo,high:hi},t.notes,identify(c.ms)[0]?.root));}
+    else slot.append(el('span','sub','no shape in this tuning'));
+    const btn=(text,label,fn,off)=>{const b=el('button','',text); b.setAttribute('aria-label',label+' ('+c.name+')'); b.onclick=fn; b.disabled=!!off; return b};
+    const beats=el('div','tiny'), move=el('div','tiny');
+    beats.append(btn('-','Fewer beats',()=>{c.beats--;songChanged()},c.beats<=1),el('span','sub',c.beats+(c.beats>1?' beats':' beat')),
+      btn('+','More beats',()=>{c.beats++;songChanged()},c.beats>=16));
+    move.append(btn('\u25C0','Move earlier',()=>{song.chords.splice(i-1,0,...song.chords.splice(i,1));songChanged()},i===0),
+      btn('\u25B6','Move later',()=>{song.chords.splice(i+1,0,...song.chords.splice(i,1));songChanged()},i===song.chords.length-1),
+      btn('\u2715','Remove',()=>{song.chords.splice(i,1);songChanged()}));
+    slot.append(beats,move); box.append(slot);
+  });
+}
+// Strum patterns: one bar of 8 eighth notes. '' = one strum when the chord changes.
+const STRUMS=[['','Once per chord'],['D-D-D-D-','Quarter downs'],['D-DU-UDU','Folk / pop'],['DUDUDUDU','Straight eighths'],
+  ['D-DUD-DU','Rock'],['D--U-UDU','Ballad'],['-U-U-U-U','Reggae offbeat'],['D-UD-UD-','Waltz-ish (3+3+2)']];
+const strumOk=x=>/^[DU-]{8}$/.test(x);
+function renderStrum(){
+  const song=songNow(), sel=$('pStrum');
+  if(!sel.options.length){STRUMS.forEach(([p,n])=>sel.append(new Option(p?`${n}  ${p}`:n,p))); sel.append(new Option('Custom...','custom'));}
+  const st=song.strum||'', preset=STRUMS.some(([p])=>p===st);
+  sel.value=preset&&!song.customStrum?st:'custom';
+  $('pStrumTxt').hidden=sel.value!=='custom'; if(document.activeElement!==$('pStrumTxt')) $('pStrumTxt').value=st;
+  $('pStrumHint').textContent=sel.value==='custom'?'8 eighth notes: D down, U up, - rest':'';
+}
+$('pStrum').onchange=e=>{const s=songNow(); if(e.target.value==='custom'){s.customStrum=true; s.strum=s.strum||'D-DU-UDU';} else {delete s.customStrum; s.strum=e.target.value;} songChanged();};
+$('pStrumTxt').onchange=e=>{const v=e.target.value.toUpperCase().replace(/[^DU-]/g,'-').padEnd(8,'-').slice(0,8); const s=songNow(); s.strum=v; s.customStrum=true; songChanged();};
+function stopSong(){if(!prog) return; prog=null; stopClock(); renderProg()}
+function playSong(){
+  if(prog) return stopSong();
+  stopPractice();
+  const song=songNow(); if(!song.chords.length) return;
+  // The clock ticks in eighth notes; b counts eighths inside the chord, g across the song (for the pattern).
+  let i=0, b=0, g=0, done=false, ring=[]; const shapes=new Map(); // shapes worked out once per chord, ahead of the beat
+  prog={i:-1};
+  startClock(song.bpm*2,(tick,t)=>{
+    if(i>=song.chords.length){
+      if(!state.progLoop){if(!done){done=true; atTime(t,stopSong)} return;}
+      i=0;
+    }
+    const c=song.chords[i], pat=strumOk(song.strum||'')?song.strum:'';
+    if(!shapes.has(c)) shapes.set(c,slotFrets(c));
+    const fr=shapes.get(c);
+    if(b===0){
+      const k=i;
+      atTime(t,()=>{ if(!prog) return; prog.i=k; if(fr) showFrets(fr);
+        document.querySelectorAll('#pSlots .slot').forEach((s,j)=>s.classList.toggle('playing',j===k)); });
+    }
+    const hit=pat?pat[g%8]:(b===0?'D':'-');
+    if(fr&&hit!=='-'){ring.forEach(stop=>stop&&stop(t)); ring=strumDir(notesOf(fr),t,hit==='U',hit==='D'&&g%2?0.85:1);}
+    if(state.progClick!==false&&b%2===0) click(t,b===0);
+    g++; if(++b>=c.beats*2){b=0; i++;}
+  });
+  renderProg();
+}
+// ---- progression ideas (Roman numerals in the Key tab's key) and key changes ----
+// Numerals count from the key's root on the major scale: bVII = a whole step below, lower case = minor, \u00B0 = diminished.
+const IDEAS=[
+  ['I V vi IV','The pop progression'],['I vi IV V','50s / doo-wop'],['vi IV I V','Pop, minor feel'],['I IV vi V','Pop'],
+  ['I IV iii IV vi V','Stepwise pop'],['I iii IV V','Climbing'],['I V vi iii IV I IV V','Pachelbel\u2019s Canon'],['IV V iii vi','Royal road (J-pop)'],
+  ['ii V I','Jazz cadence'],['I vi ii V','Jazz turnaround'],['I IV I V','Folk / country'],['I bVII IV I','Mixolydian rock'],
+  ['I III IV iv','Borrowed: major III, minor iv'],['I bVI bVII I','Epic cadence'],
+  ['i bVII bVI bVII','Minor rock'],['i bVI bIII bVII','Minor pop'],['i iv V i','Minor, harmonic V'],['i bVII bVI V','Andalusian'],['i bIII bVII iv','Minor ballad'],
+];
+const NUMS=['I','II','III','IV','V','VI','VII'];
+function parseNumeral(tok,root){ // "bVII" -> {root, chord}
+  const x=/^([b#]?)(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(\u00B0|7)?$/.exec(tok); if(!x) return null;
+  const up=x[2]===x[2].toUpperCase(), i=NUMS.indexOf(x[2].toUpperCase());
+  const id=x[3]==='\u00B0'?'dim':x[3]==='7'?(up?'7':'m7'):(up?'maj':'m');
+  return {root:pc(root+MAJOR_STEPS[i]+(x[1]==='b'?-1:x[1]==='#'?1:0)),chord:chordById(id),flats:x[1]==='b'||state.flats};
+}
+// Key changes: chords both keys share (pivots), then the new key's V7, then its I. Best pivots: ii, IV, vi of the new key.
+const MODS=[[7,false,'the V key: the most common move'],[5,false,'the IV key: a softer lift'],[2,false,'up a whole step: the last-chorus lift'],
+  [1,false,'up a half step: the \u201Ctruck driver\u201D change'],[9,true,'the relative minor: same notes, darker'],[0,true,'the parallel minor: same root, darker'],
+  [3,false,'up a minor third: a bold jump'],[10,false,'down a whole step']];
+function keyTriads(){ // the key's own triads (Key tab), or [] if it isn't a 7-note key
+  const r=state.key.root, st=stepsOf(keyScaleNow()); if(st.length!==7) return [];
+  return st.map((x,i)=>({root:pc(r+x),chord:chordFromPcs(pc(r+x),[0,2,4].map(k=>r+st[(i+k)%7]))})).filter(c=>c.chord);
+}
+function modulations(){
+  const src=keyTriads(), R=state.key.root, same=(a,b)=>a.root===b.root&&a.chord.id===b.chord.id;
+  return MODS.map(([o,minor,why])=>{
+    const T=pc(R+o), set=[0,1,2,3,4,5,6].map(i=>keyTriad(minor?pc(T+3):T,i));
+    const flats=prefersFlats(minor?pc(T+3):T,SCALES[0]); // spell for the new key: Db, not C#
+    const tonic={root:T,chord:chordById(minor?'m':'maj'),flats}, dom={root:pc(T+7),chord:chordById('7'),flats};
+    const rank=c=>{const i=set.findIndex(d=>same(d,c)); return minor?[5,3,1,0,6,2,4].indexOf(i):[1,3,5,2,6,0,4].indexOf(i)};
+    const pivots=src.filter(c=>c.chord.id!=='dim'&&set.some(d=>same(d,c))&&!same(c,tonic)&&c.root!==dom.root).sort((a,b)=>rank(a)-rank(b));
+    if(same(src[0]||{root:-1,chord:{}},tonic)) return null; // already in that key
+    const fl=state.flats; state.flats=flats; const name=`${noteName(T)} ${minor?'minor':'major'}`; state.flats=fl;
+    return {name,why,pivots,path:[...pivots.slice(0,1),dom,tonic]};
+  }).filter(Boolean);
+}
+const spell=c=>{const fl=state.flats; if(c.flats!=null) state.flats=c.flats; const n=chordName(c.root,c.chord); state.flats=fl; return n};
+// Add chords to the song, each shape close to the one before (or the usual shape to start).
+function addChordsToSong(list){
+  const song=songNow(); let cur=song.chords.length?slotFrets(song.chords.at(-1))||heldFrets():heldFrets();
+  for(const c of list){
+    const v=nearestShape(c.root,c.chord,cur); if(!v) continue;
+    song.chords.push({name:spell(c),tun:current().notes.join(' '),capo:state.capo,frets:v.frets,ms:notesOf(v.frets),beats:4});
+    cur=v.frets;
+  }
+  $('pHint').textContent=''; songChanged();
+}
+function previewChords(list){
+  audio(); let cur=heldFrets(), t=ctx.currentTime+0.05;
+  for(const c of list){const v=nearestShape(c.root,c.chord,cur); if(v){strumAt(notesOf(v.frets),t); cur=v.frets;} t+=0.9;}
+}
+function ideaRow(label,sub,list){
+  const row=el('div','idea'), add=el('button','add'), names=list.map(spell).join(' \u2192 ');
+  add.append(el('b','',label),el('span','chips',names),el('span','sub',sub)); add.title='Add these chords to the song';
+  add.onclick=()=>addChordsToSong(list);
+  const pv=el('button','','\u25B6'); pv.setAttribute('aria-label','Listen to '+label); pv.onclick=()=>previewChords(list);
+  row.append(pv,add); return row;
+}
+function renderIdeas(){
+  if(!$('pIdeas').open) return; // built when opened
+  const R=state.key.root, list=$('pIdeaList'), mods=$('pModList'); list.innerHTML=''; mods.innerHTML='';
+  $('pIdeasKey').textContent=`In ${noteName(R)} ${keyScaleNow().name} (set in the Key tab). Tap a row to add its chords to the song; \u25B6 to listen first.`;
+  for(const [nums,why] of IDEAS){const cs=nums.split(' ').map(t=>parseNumeral(t,R)); if(cs.every(Boolean)) list.append(ideaRow(nums,why,cs));}
+  const ms=modulations();
+  if(!ms.length) mods.append(el('span','sub','Key changes need a 7-note key (pick one in the Key tab).'));
+  for(const m of ms){
+    const row=ideaRow('To '+m.name,m.why+(m.pivots.length>1?` \u00B7 other pivots: ${m.pivots.slice(1,4).map(spell).join(', ')}`:m.pivots.length?'':' \u00B7 no shared chord: go straight to the V7'),m.path);
+    mods.append(row);
+  }
+}
+$('pIdeas').ontoggle=renderIdeas;
+$('pClear').onclick=()=>{const s=songNow(); if(!s.chords.length||!confirm(`Remove all chords from \u201C${s.name}\u201D?`)) return; stopSong(); s.chords=[]; songChanged();};
+$('pAdd').onclick=addToSong;
+$('pPlay').onclick=playSong;
+$('pAuto').onchange=e=>{state.progAuto=e.target.checked;save()};
+$('pLoop').onchange=e=>{state.progLoop=e.target.checked;save()};
+$('pClick').onchange=e=>{state.progClick=e.target.checked;save()};
+$('pBpm').onchange=e=>{
+  const v=Math.round(+e.target.value); if(!(v>=30&&v<=240)) return renderProg();
+  songNow().bpm=v; if(prog&&clock) clock.bpm=v*2; songChanged();
+};
+$('pSong').onchange=e=>{stopSong(); state.songIdx=+e.target.value; save(); renderProg()};
+$('pName').onchange=e=>{
+  const s=songNow(), n=e.target.value.trim().slice(0,40); if(!n||n===s.name) return renderProg();
+  const old=s.name.toLowerCase(); s.name=''; s.name=uniqueSongName(n);
+  state.removed=[...(state.removed||[]).filter(x=>x!==s.name.toLowerCase()),old]; e.target.blur(); songChanged();
+};
+$('pNew').onclick=()=>{
+  stopSong(); const name=uniqueSongName('Song');
+  state.songs.push({name,bpm:songNow().bpm,chords:[]}); state.songIdx=state.songs.length-1;
+  state.removed=(state.removed||[]).filter(x=>x!==name.toLowerCase()); songChanged();
+};
+$('pDel').onclick=()=>{
+  const s=songNow(); if(!confirm(`Delete \u201C${s.name}\u201D?`)) return;
+  stopSong(); state.songs.splice(state.songIdx,1); state.removed=[...(state.removed||[]),s.name.toLowerCase()];
+  state.songIdx=Math.max(0,state.songIdx-1); songChanged();
+};
+
+// ---- practice: a timed cycle of scales, chord shapes and chord changes, with a metronome ----
+const CIRCLE=[0,7,2,9,4,11,6,1,8,3,10,5], CHANGES=[[0,3],[0,5],[1,4],[5,3],[0,4]];
+const RN=['I','ii','iii','IV','V','vi','vii\u00B0'], KIND={scale:'Scale',chord:'Progression',changes:'Chord changes'};
+// Progressions: [semitones above the key root, chord id]. Minor ones are in the minor key of the root.
+const P_=(group,name,seq,minor=false)=>({group,name,minor,seq:seq.map(x=>typeof x==='number'?[x,'7']:x)});
+const PROGS=[
+  P_('Pop','I V vi IV',[[0,'maj'],[7,'maj'],[9,'m'],[5,'maj']]), P_('Pop','I vi IV V',[[0,'maj'],[9,'m'],[5,'maj'],[7,'maj']]),
+  P_('Pop','vi IV I V',[[9,'m'],[5,'maj'],[0,'maj'],[7,'maj']]), P_('Pop','I IV V IV',[[0,'maj'],[5,'maj'],[7,'maj'],[5,'maj']]),
+  P_('Pop','I IV vi V',[[0,'maj'],[5,'maj'],[9,'m'],[7,'maj']]),
+  P_('Minor','i VI III VII',[[0,'m'],[8,'maj'],[3,'maj'],[10,'maj']],true), P_('Minor','i iv v i',[[0,'m'],[5,'m'],[7,'m'],[0,'m']],true),
+  P_('Minor','i VII VI V',[[0,'m'],[10,'maj'],[8,'maj'],[7,'maj']],true), P_('Minor','i iv VII III',[[0,'m'],[5,'m'],[10,'maj'],[3,'maj']],true),
+  P_('Blues','12-bar blues',[0,0,0,0,5,5,0,0,7,5,0,7]), P_('Blues','Quick-change blues',[0,5,0,0,5,5,0,0,7,5,0,7]),
+  P_('Jazz','ii V I',[[2,'m7'],[7,'7'],[0,'maj7'],[0,'maj7']]), P_('Jazz','I vi ii V',[[0,'maj7'],[9,'m7'],[2,'m7'],[7,'7']]),
+  P_('Jazz','iii vi ii V',[[4,'m7'],[9,'m7'],[2,'m7'],[7,'7']]),
+];
+let pr=null, prMsg=''; // pr: the running session
+const keyTriad=(r,i)=>{const root=pc(r+MAJOR_STEPS[i]); return {root,chord:chordFromPcs(root,[0,2,4].map(k=>r+MAJOR_STEPS[(i+k)%7]))}};
+const rootsFor=mode=>mode==='chromatic'?[...Array(12).keys()]:mode==='random'?Array.from({length:240},()=>Math.floor(Math.random()*12)):CIRCLE;
+// Exercise k: the kinds take turns; each round moves to the next root and the next scale or chord in the pool.
+function exerciseAt(k,P=state.practice,roots=pr.roots){
+  const kinds=['scale','chord','changes'].filter(x=>P[x]), kind=kinds[k%kinds.length], n=Math.floor(k/kinds.length), root=roots[n%roots.length];
+  if(kind==='scale'){const pool=SCALES.filter(s=>P.scalePool==='All'||s.group===P.scalePool); return {kind,root,scale:pool[n%pool.length]};}
+  if(kind==='chord'){const pool=PROGS.filter(p=>P.progPool==='All'||p.group===P.progPool); return {kind,root,prog:(pool.length?pool:PROGS)[n%(pool.length||PROGS.length)]};}
+  return {kind,root,pair:CHANGES[n%CHANGES.length]};
+}
+function exInfo(ex){
+  if(ex.kind==='scale') return {name:noteName(ex.root)+' '+ex.scale.name,
+    how:'Play the highlighted note on each click: up to the top root, then back down. The position moves up the neck after each round.'};
+  if(ex.kind==='chord') return {name:`${noteName(ex.root)}${ex.prog.minor?' minor':''}: ${ex.prog.name}`,
+    how:'One chord per bar: change on the first (high) click. Numbers are fingers (1 index, 4 little). The progression loops until the exercise ends.'};
+  const [a,b]=ex.pair.map(i=>keyTriad(ex.root,i));
+  return {name:chordName(a.root,a.chord)+' \u2194 '+chordName(b.root,b.chord),a,b,
+    how:`${RN[ex.pair[0]]} and ${RN[ex.pair[1]]} in ${noteName(ex.root)} major. Change chord every bar, on the first (high) click.`};
+}
+const seqOf=ex=>ex.kind==='chord'?ex.prog.seq.map(([o,id])=>({root:pc(ex.root+o),chord:chordById(id)})):ex.pair.map(i=>keyTriad(ex.root,i));
+// the usual shape: root in the bass, no muted inner strings, no open string under a lowest-fret pair that
+// can't be barred (x10331), open strings only in open position, top string played, as low on the neck as it goes, then the most strings
+function commonShape(root,chord){
+  const l=shapesFor(root,chord), r=l.filter(v=>pc(v.bass)===root);
+  const trapped=fr=>{const n=fr.map((f,s)=>({s,f})).filter(x=>x.f>state.capo); if(!n.length) return 0;
+    const b=Math.min(...n.map(x=>x.f)), at=n.filter(x=>x.f===b);
+    return at.length>1&&fr.slice(at[0].s,at.at(-1).s+1).includes(state.capo)&&n.some(x=>x.f>b&&x.s>at[0].s&&x.s<at.at(-1).s)?1:0};
+  const key=v=>[v.gaps,trapped(v.frets),v.high>3&&v.frets.includes(state.capo)?1:0,v.frets.at(-1)<0?1:0,v.high,-v.count]; // above fret 3: a movable shape, no open strings
+  const better=(a,b)=>{const x=key(a),y=key(b); for(let k=0;k<x.length;k++) if(x[k]!==y[k]) return x[k]<y[k]; return false};
+  return (r.length?r:l).reduce((a,b)=>better(b,a)?b:a,(r.length?r:l)[0]);
+}
+function startExercise(k){
+  const ex=exerciseAt(k); Object.assign(pr,{k,ex,seg:0,bar:0,frets:[],cur:null,showing:0}); focus=null;
+  state.flats=prefersFlats(ex.kind==='chord'&&ex.prog.minor?pc(ex.root+3):ex.root,ex.kind==='scale'?ex.scale:SCALES[0]);
+  if(ex.kind==='scale'){
+    state.scale={root:ex.root,name:ex.scale.name}; state.overlay='scale'; selected={};
+    pr.starts=scaleStarts(ex.root,ex.scale); pr.pass=0; nextPass(); save(); render(); showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); return;
+  }
+  state.overlay='none'; selected={}; pr.seq=seqOf(ex); pr.frets=pr.seq.map(c=>commonShape(c.root,c.chord)?.frets);
+  save(); render(); if(pr.frets[0]) showFrets(pr.frets[0]);
+}
+// Scale practice: one 5-fret hand position at a time, root to root, up and back down.
+// Positions start on each scale note of the lowest string, beginning with the root.
+function scaleStarts(root,scale){
+  const t=current(), o=Math.min(...t.notes), pcs=tonesOf(scale,root).all, fr=[];
+  for(let f=state.capo;f<=Math.min(FRETS,state.capo+11);f++) if(pcs.has(pc(o+f))) fr.push(f);
+  const r=fr.findIndex(f=>pc(o+f)===root); return r>0?[...fr.slice(r),...fr.slice(0,r)]:fr;
+}
+function scalePath(root,scale,start){
+  const t=current(), pcs=tonesOf(scale,root).all, seen=new Set(), up=[];
+  t.notes.forEach((o,s)=>{for(let f=start;f<=Math.min(FRETS,start+4);f++){const m=o+f; if(pcs.has(pc(m))&&!seen.has(m)){seen.add(m); up.push({s,f,m});}}});
+  up.sort((a,b)=>a.m-b.m);
+  const rs=up.map((n,i)=>pc(n.m)===root?i:-1).filter(i=>i>=0), seq=rs.length>=2?up.slice(rs[0],rs.at(-1)+1):up;
+  return {start,up:seq,path:[...seq,...seq.slice(1,-1).reverse()]};
+}
+function nextPass(){
+  pr.sp=scalePath(pr.ex.root,pr.ex.scale,pr.starts[pr.pass++%pr.starts.length]??state.capo); pr.step=0; pr.cur=null;
+  focus={cells:new Set(pr.sp.up.map(n=>n.s+':'+n.f)),cur:null};
+}
+const shapeOf=fr=>{const f=fr.filter(x=>x>state.capo); return {frets:fr,low:f.length?Math.min(...f):state.capo,high:f.length?Math.max(...f):state.capo}};
+function prBeat(beat,t){
+  const P=state.practice, ex=pr.ex;
+  if(P.met) click(t,beat%4===0);
+  if(ex.kind==='scale'&&pr.sp.path.length){
+    if(pr.step>=pr.sp.path.length) nextPass();
+    const i=pr.step++, n=pr.sp.path[i], fc=focus;
+    if(P.along) play(n.m,Math.max(0,t-ctx.currentTime));
+    atTime(t,()=>{ if(!pr||focus!==fc) return; fc.cur=n.s+':'+n.f; pr.cur=i; renderBoard(); if(i===0) showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); });
+  }
+  if(ex.kind!=='scale'&&beat%4===0){
+    const j=pr.bar++%pr.seq.length, fr=pr.frets[j];
+    if(fr&&P.along) strumAt(notesOf(fr),t);
+    atTime(t,()=>{if(pr&&pr.ex===ex){pr.showing=j; if(fr) showFrets(fr); else{selected={}; renderBoard();}}});
+  }
+  atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%4); d.classList.toggle('accent',j===0)}));
+}
+const prLens=()=>{const P=state.practice, total=P.len*60000; return {total,seg:Math.min(P.seg*60000,total)}};
+function prTick(){ // counts only unpaused time, so a pause doesn't eat the session
+  if(!pr) return;
+  const now=performance.now(); if(!pr.paused){pr.done+=now-pr.last; pr.seg+=now-pr.last;} pr.last=now;
+  const L=prLens();
+  if(pr.done>=L.total) return finishPractice(true);
+  if(pr.seg>=L.seg) startExercise(pr.k+1);
+  renderPracticeTimes();
+}
+function startPractice(){
+  const P=state.practice;
+  if(!P.scale&&!P.chord&&!P.changes) return $('prErr').textContent='Tick at least one: Scales, Progressions or Chord changes.';
+  $('prErr').textContent=''; prMsg=''; stopSong();
+  pr={k:0,done:0,seg:0,last:performance.now(),paused:false,roots:rootsFor(P.roots)};
+  pr.timer=setInterval(prTick,250);
+  navigator.wakeLock?.request('screen').then(l=>{if(pr) pr.lock=l; else l.release()}).catch(()=>{}); // keep a phone screen on
+  startClock(P.bpm,prBeat);
+  startExercise(0);
+}
+function finishPractice(complete){
+  if(!pr) return;
+  clearInterval(pr.timer); stopClock(); pr.lock?.release().catch(()=>{});
+  const min=Math.round(pr.done/60000); pr=null; focus=null; renderBoard();
+  if(min>0) state.practiceLog=[...state.practiceLog,{d:dayStr(0),min}].slice(-500);
+  prMsg=complete?`Session done: ${min} min. Nice work. `:min>0?`Stopped after ${min} min (logged). `:'';
+  if(complete) [60,64,67,72].forEach((m,i)=>play(m,i*0.12));
+  save(); renderPractice();
+}
+function stopPractice(){finishPractice(false)}
+const dayStr=i=>{const x=new Date(); x.setDate(x.getDate()-i); return x.toLocaleDateString('en-CA')}; // YYYY-MM-DD, local time
+function practiceStats(log=state.practiceLog){
+  const by=new Map(); for(const {d,min} of log) by.set(d,(by.get(d)||0)+min);
+  let week=0; for(let i=0;i<7;i++) week+=by.get(dayStr(i))||0;
+  let streak=0, i=by.has(dayStr(0))?0:1; while(by.has(dayStr(i))){streak++; i++}
+  return {today:by.get(dayStr(0))||0,week,streak};
+}
+const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function renderPrShow(){
+  const box=$('prShow'); box.innerHTML=''; if(!pr) return;
+  const ex=pr.ex, t=current();
+  if(ex.kind==='scale'){
+    const up=pr.sp.up, n=up.length, cur=pr.cur==null?-1:pr.cur<n?pr.cur:2*(n-1)-pr.cur;
+    up.forEach((x,i)=>box.append(el('span','nt'+(i===cur?' cur':'')+(pc(x.m)===ex.root?' root':''),noteName(x.m))));
+    box.append(el('span','sub',`frets ${pr.sp.start}\u2013${Math.min(FRETS,pr.sp.start+4)}`));
+  }else{ // bar-by-bar chord list (for 3+ bars), then one diagram per different chord; the current one is outlined
+    const names=pr.seq.map(c=>chordName(c.root,c.chord)), now=names[pr.showing], seen=new Set();
+    if(pr.seq.length>2){const row=el('div','prseq'); names.forEach((n,i)=>row.append(el('span','nt'+(i===pr.showing?' cur':''),n))); box.append(row);}
+    pr.seq.forEach((c,j)=>{
+      if(seen.has(names[j])) return; seen.add(names[j]);
+      const d=el('div','dg'+(names[j]===now?' cur':'')), fr=pr.frets[j];
+      d.append(el('div','',names[j]));
+      if(fr) d.insertAdjacentHTML('beforeend',diagram(shapeOf(fr),t.notes,c.root,true)); else d.append(el('div','sub','no shape'));
+      box.append(d);
+    });
+  }
+}
+function renderPracticeTimes(){
+  const L=prLens();
+  $('prSegBar').style.width=Math.min(100,pr.seg/L.seg*100)+'%'; $('prSegLeft').textContent=mmss(L.seg-pr.seg);
+  $('prAllBar').style.width=Math.min(100,pr.done/L.total*100)+'%'; $('prAllLeft').textContent=mmss(L.total-pr.done)+' left';
+}
+function renderPractice(){
+  const P=state.practice;
+  for(const [id,list] of [['prScalePool',SCALES],['prChordPool',PROGS]]) if(!$(id).options.length)
+    ['All',...new Set(list.map(x=>x.group))].forEach(g=>$(id).append(new Option(g==='All'?'All groups':g,g)));
+  $('prLen').value=P.len; $('prSeg').value=P.seg; $('prRoots').value=P.roots;
+  $('prScale').checked=P.scale; $('prChord').checked=P.chord; $('prChanges').checked=P.changes;
+  $('prScalePool').value=P.scalePool; $('prChordPool').value=P.progPool; $('prScalePool').disabled=!P.scale; $('prChordPool').disabled=!P.chord;
+  $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM';
+  const s=practiceStats();
+  $('prStats').textContent=prMsg+`Today ${s.today} min \u00B7 last 7 days ${s.week} min \u00B7 streak ${s.streak} day${s.streak===1?'':'s'}`;
+  $('prSetup').hidden=!!pr; $('prRun').hidden=!pr;
+  if(!pr) return;
+  const info=exInfo(pr.ex), nx=exerciseAt(pr.k+1);
+  $('prKind').textContent=`${KIND[pr.ex.kind]} \u00B7 exercise ${pr.k+1}`;
+  $('prName').textContent=info.name; $('prHow').textContent=info.how;
+  $('prPause').textContent=pr.paused?'\u25B6 Resume':'Pause';
+  $('prNext').textContent=`Next: ${KIND[nx.kind].toLowerCase()}, ${exInfo(nx).name}`;
+  renderPrShow(); renderPracticeTimes();
+}
+const setP=(k,v)=>{state.practice[k]=v; save(); renderPractice()};
+for(const [id,k] of [['prLen','len'],['prSeg','seg']]) $(id).onchange=e=>setP(k,+e.target.value);
+for(const [id,k] of [['prRoots','roots'],['prScalePool','scalePool'],['prChordPool','progPool']]) $(id).onchange=e=>setP(k,e.target.value);
+for(const [id,k] of [['prScale','scale'],['prChord','chord'],['prChanges','changes'],['prMet','met'],['prMet2','met'],['prAlong','along'],['prAlong2','along']]) $(id).onchange=e=>setP(k,e.target.checked);
+$('prBpm').onchange=e=>{const v=Math.round(+e.target.value); setP('bpm',v>=30&&v<=240?v:state.practice.bpm)};
+const tempo=d=>{const v=Math.max(30,Math.min(240,state.practice.bpm+d)); if(pr&&clock) clock.bpm=v; setP('bpm',v)};
+$('prSlower').onclick=()=>tempo(-5); $('prFaster').onclick=()=>tempo(5);
+$('prStart').onclick=startPractice;
+$('prStop').onclick=stopPractice;
+$('prSkip').onclick=()=>pr&&startExercise(pr.k+1);
+$('prPause').onclick=()=>{
+  if(!pr) return; pr.paused=!pr.paused;
+  if(pr.paused) stopClock(); else startClock(state.practice.bpm,prBeat);
+  renderPractice();
+};
+
+// ---- views ----
+function renderView(){
+  document.body.className='v-'+state.view;
+  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===state.view));
+}
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>{
+  state.view=b.dataset.view;
+  if(state.view!=='practice') stopPractice(); // its panel is hidden, so don't leave it ticking
+  if(!['song','full'].includes(state.view)) stopSong();
+  save(); render();
+});
+
+// ---- panel tabs: one panel at a time under the neck; each view offers its own set ----
+const VIEW_HIDE={simple:'vs-hide',standard:'vm-hide',song:'vw-hide',practice:'vp-hide'};
+function renderTabs(){
+  const v=state.view, all=[...document.querySelectorAll('section[data-tab]')];
+  const ps=all.filter(p=>!p.classList.contains(VIEW_HIDE[v])&&(v==='practice'||!p.classList.contains('vp-only')));
+  const cur=ps.find(p=>p.dataset.tab===state.tabs[v])||ps[0];
+  all.forEach(p=>p.classList.toggle('tab-off',p!==cur));
+  if(cur?.dataset.tab!=='Tuner') stopTuner(); // don't keep the mic open out of sight
+  document.body.classList.toggle('help-on',!!state.help);
+  const bar=$('ptabs'); bar.innerHTML=''; bar.hidden=!ps.length;
+  if(ps.length>1) for(const p of ps){
+    const n=p.dataset.tab==='Progression'?songNow().chords.length:0;
+    const b=el('button','',p.dataset.tab+(n?` (${n})`:'')); b.setAttribute('role','tab'); b.setAttribute('aria-selected',p===cur);
+    b.onclick=()=>{state.tabs[v]=p.dataset.tab; save(); renderTabs()};
+    bar.append(b);
+  }
+  const h=el('button','help-btn','?'); h.title='Show help for each panel (key: ?)'; h.setAttribute('aria-label','Help'); h.setAttribute('aria-pressed',!!state.help);
+  h.onclick=()=>{state.help=!state.help; save(); renderTabs()};
+  bar.append(h);
+}
+// ---- PC keyboard: Space strum, up/down voicing, 1-7 key chords, Esc clear, ? help ----
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,textarea,select')) return;
+  const keyOn=!['simple','standard','practice'].includes(state.view);
+  if(e.key===' ') $('strum').click();
+  else if(e.key==='ArrowUp') $('vUp').click();
+  else if(e.key==='ArrowDown') $('vDown').click();
+  else if(e.key==='Escape') $('clear').click();
+  else if(e.key==='?'){state.help=!state.help; save(); renderTabs();}
+  else if(/^[1-7]$/.test(e.key)&&keyOn) $('kChords').children[+e.key-1]?.click();
+  else return;
+  e.preventDefault();
+});
+
+function render(){renderView();renderTabs();renderHeader();renderBoard();renderEditor();renderFinder();renderScales();renderRecent();renderTabSource();renderProg();renderPractice();renderTuner(null);renderTabPlay()}
+// ---- Google Sheet sync (only when running as the Apps Script web app) ----
+// The sheet is the master list. Rows the page can't read are kept as they are, never overwritten.
+const isRemote=()=>!!(window.google&&google.script&&google.script.run);
+const call=(fn,arg)=>new Promise((ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[fn](arg));
+let badRows={tunings:[],scales:[],songs:[],tabs:[]};
+function setSync(text,warn){$('sync').textContent=text;$('sync').classList.toggle('warn',!!warn)}
+const parseNote=s=>{
+  const x=/^([A-Ga-g])([#b\u266F\u266D]?)(-?\d)$/.exec(s); if(!x) return NaN;
+  return (+x[3]+1)*12+SHARP.indexOf(x[1].toUpperCase())+({'#':1,'\u266F':1,'b':-1,'\u266D':-1}[x[2]]||0);
+};
+const sheetNote=m=>SHARP[pc(m)]+(Math.floor(m/12)-1);
+const nameOk=(name,builtins)=>name&&name.length<=40&&!builtins.some(b=>b.name.toLowerCase()===name.toLowerCase());
+function cleanTuning(t){
+  const notes=String(t.notes).split(/[\s,]+/).filter(Boolean).map(parseNote);
+  return nameOk(t.name,PRESETS)&&notes.length&&notes.length<=MAX_STRINGS&&notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)?{name:t.name,notes}:null;
+}
+function cleanScale(s){
+  const ds=String(s.deg).split(/\s+/).filter(Boolean);
+  return nameOk(s.name,SCALES)&&ds.length>=2&&ds[0]==='1'&&ds.every(d=>d in DEG)&&new Set(ds.map(d=>DEG[d]%12)).size===ds.length
+    ?{name:s.name,deg:ds.join(' ')}:null;
+}
+function cleanSong(s){ // a Songs row: name + JSON written by this page
+  let d; try{d=JSON.parse(s.data)}catch(e){return null}
+  const int=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
+  const ok=s.name&&s.name.length<=40&&d&&int(d.bpm,30,240)&&Array.isArray(d.chords)&&d.chords.every(c=>c&&typeof c.name==='string'
+    &&typeof c.tun==='string'&&int(c.capo,0,12)&&Array.isArray(c.frets)&&c.frets.every(f=>int(f,-1,FRETS))
+    &&Array.isArray(c.ms)&&c.ms.length&&c.ms.every(m=>int(m,MIN_MIDI,MAX_MIDI+FRETS))&&int(c.beats,1,16));
+  return ok?{name:s.name,bpm:d.bpm,...(typeof d.strum==='string'&&strumOk(d.strum)?{strum:d.strum}:{}),chords:d.chords.map(({name,tun,capo,frets,ms,beats})=>({name,tun,capo,frets,ms,beats}))}:null;
+}
+function cleanTab(t){ // a Tabs row: name, tuning it's written for, capo, tab text
+  const capo=Number(t.capo||0), text=String(t.text||'');
+  return t.name&&t.name.length<=40&&Number.isInteger(capo)&&capo>=0&&capo<=12&&text.trim()&&text.length<=20000
+    ?{name:t.name,src:String(t.src||'Standard'),capo,text}:null;
+}
+const songRow=s=>({name:s.name,data:JSON.stringify({bpm:s.bpm,...(s.strum?{strum:s.strum}:{}),chords:s.chords})});
+const uniqueByName=list=>{const m=new Map(); for(const x of list) if(!m.has(x.name.toLowerCase())) m.set(x.name.toLowerCase(),x); return [...m.values()]};
+
+async function pullLibrary(){
+  setSync('Loading from Google Sheet\u2026');
+  let lib;
+  try{lib=await call('loadLibrary')}catch(e){return setSync('Offline: using this device\u2019s saved list',true)}
+  const hasSongs=Array.isArray(lib.songs); // an older Code.gs has no Songs tab: keep this device's songs
+  const hasTabs=Array.isArray(lib.tabs); // same for an older Code.gs without the Tabs tab
+  const tun=lib.tunings.map(cleanTuning), sca=lib.scales.map(cleanScale), son=hasSongs?lib.songs.map(cleanSong):[], tb=hasTabs?lib.tabs.map(cleanTab):[];
+  badRows={tunings:lib.tunings.filter((_,i)=>!tun[i]),scales:lib.scales.filter((_,i)=>!sca[i]),songs:hasSongs?lib.songs.filter((_,i)=>!son[i]):[],tabs:hasTabs?lib.tabs.filter((_,i)=>!tb[i]):[]};
+  let tunings=uniqueByName(tun.filter(Boolean)), scales=uniqueByName(sca.filter(Boolean)), songs=hasSongs?uniqueByName(son.filter(Boolean)):state.songs,
+    tabs=hasTabs?uniqueByName(tb.filter(Boolean)):state.savedTabs;
+  const firstRun=!lib.tunings.length&&!lib.scales.length&&!(lib.songs||[]).length&&!(lib.tabs||[]).length;
+  if(state.unsynced||firstRun){ // keep this device's changes that never reached the sheet, deletions included
+    const gone=new Set(state.removed||[]), keep=x=>!gone.has(x.name.toLowerCase());
+    tunings=uniqueByName([...state.custom,...tunings]).filter(keep); scales=uniqueByName([...state.customScales,...scales]).filter(keep);
+    songs=uniqueByName([...state.songs,...songs]).filter(keep); tabs=uniqueByName([...state.savedTabs,...tabs]).filter(keep);
+  }
+  const playing=songNow().name; stopSong();
+  state.custom=tunings; state.customScales=scales; state.songs=songs; state.savedTabs=tabs;
+  state.songIdx=Math.max(0,songs.findIndex(s=>s.name===playing)); save(); render();
+  if(state.unsynced||(firstRun&&(tunings.length||scales.length||songs.some(s=>s.chords.length)||tabs.length))) await pushLibrary();
+  else setSync('Synced with Google Sheet');
+  const bad=[...badRows.tunings,...badRows.scales,...badRows.songs,...badRows.tabs].map(x=>x.name||'(no name)');
+  if(bad.length) setSync(`Synced, but couldn\u2019t read: ${bad.join(', ')}. Fix those rows in the sheet.`,true);
+}
+function pushLibrary(){
+  if(!isRemote()) return;
+  setSync('Saving to Google Sheet\u2026');
+  const lib={
+    tunings:[...state.custom.map(t=>({name:t.name,notes:t.notes.map(sheetNote).join(' ')})),...badRows.tunings],
+    scales:[...state.customScales.map(s=>({name:s.name,deg:s.deg})),...badRows.scales],
+    songs:[...state.songs.map(songRow),...badRows.songs],
+    tabs:[...state.savedTabs.map(({name,src,capo,text})=>({name,src,capo,text})),...badRows.tabs],
+  };
+  return call('saveLibrary',lib).then(
+    ()=>{state.unsynced=false;state.removed=[];save();setSync('Synced with Google Sheet')},
+    ()=>{state.unsynced=true;save();setSync('Not synced: saved on this device, will retry next time',true)});
+}
+
+if(tunerHash){ if(state.view==='simple') state.view='standard'; state.tabs[state.view]='Tuner'; }
+render();
+if(isRemote()) pullLibrary();
+
+// self-check of the note maths
+console.assert(parseTunerHash('#tuner=40.45.50.55.59.64').join()==='40,45,50,55,59,64'&&parseTunerHash('#tuner').length===0&&parseTunerHash('#tuner=40.45.9999.1').length===0&&parseTunerHash('#tuner=4.5').length===0&&parseTunerHash('#x')===null,'tuner hash parsed safely');
+console.assert(withOct(40)==='E2'&&withOct(69)==='A4'&&withOct(60)==='C4','note naming');
+console.assert(Math.abs(freq(69)-440)<1e-9&&Math.abs(freq(40)-82.4069)<1e-3,'frequency');
+console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'preset range');
+// self-check of the chord maths (standard tuning, no capo)
+{
+  const std=PRESETS[0].notes, keys=(r,id)=>findVoicings(std,0,r,chordById(id),4).map(v=>v.key);
+  console.assert(keys(0,'maj').includes('-1,3,2,0,1,0'),'open C shape found');
+  console.assert(keys(7,'7').includes('3,2,0,0,0,1'),'open G7 shape found');
+  console.assert(keys(5,'maj').includes('1,3,3,2,1,1'),'F barre found');
+  const name=ms=>identify(ms)[0]?.name;
+  console.assert(name([48,52,55,60,64])==='C','C named');
+  console.assert(name([52,55,60,64])==='C/E','C/E named');
+  console.assert(name([45,52,55,60,64])==='Am7','Am7 named');
+  console.assert(name([48,52,55,57])==='C6','C6 named over Am7/C');
+  { // chord grid and voice leading
+    console.assert(Object.values(MOD_MAP).every(id=>CHORDS.some(c=>c.id===id)),'grid chords exist');
+    console.assert(modOf('m9').type==='Minor'&&modOf('m9').exts.join()==='m7,9'&&MOD_MAP[modKey('Major',['9','M7'])]==='maj9','grid lookup');
+    console.assert(shapeDist([-1,3,2,0,1,0],[-1,3,3,2,1,1])===4&&shapeDist([-1,3,2,0,1,0],[3,2,0,0,0,3])===9,'shape distance');
+  }
+  { // tab converter: pitches survive re-fretting into other tunings
+    const std=PRESETS[0].notes, openG=PRESETS[3].notes, eight=PRESETS[9].notes;
+    const tab='e|-------0---|\nB|-----1-----|\nG|---0-------|\nD|-----------|\nA|-3---------|\nE|-----------|';
+    const pitches=(txt,tun)=>parseBlock(txt.split('\n').map(tabLine).filter(x=>x!=null),tun,0).filter(x=>x.notes).map(x=>x.notes.map(n=>n.p).sort().join(',')).join(' ');
+    for(const tgt of [std,openG,eight]){const r=convertTabText(tab,std,0,tgt,0); console.assert(pitches(r.text,tgt)===pitches(tab,std),'tab keeps pitches:\n'+r.text);}
+    const chordTab='e|-0-|\nB|-1-|\nG|-0-|\nD|-2-|\nA|-3-|\nE|---|';
+    const ct=convertTabText(chordTab,std,0,openG,0);
+    console.assert(/^C(\/|$)/.test(identify(ct.events[0].ms)[0]?.name),'chord in tab -> a C shape in Open G:\n'+ct.text);
+    const sh=convertTabText('x32010',std,0,openG,0);
+    console.assert(identify(sh.events[0].ms)[0]?.name==='C','x32010 -> C in Open G: '+sh.text);
+    const sheet=convertTabText('C   G   Am   F\nla la [Dm7] la\nAm I the one',std,0,std,0);
+    console.assert([...sheet.chords.keys()].join(' ')==='C G Am F Dm7','chord sheet: '+[...sheet.chords.keys()]);
+    const bend=convertTabText('e|--7b9--|\nB|-------|\nG|-------|\nD|-------|\nA|-------|\nE|-------|',std,0,std,2);
+    console.assert(/7b9/.test(bend.text),'bend kept: '+bend.text);
+  }
+  { // keys (state restored afterwards)
+    const keep={...state.key}, flats=state.flats; state.flats=false;
+    const row=()=>diatonic().map(c=>c.numeral+'='+chordName(c.root,c.chord)).join(' ');
+    state.key={root:0,scale:'Major (Ionian)',sevenths:false};
+    console.assert(row()==='I=C ii=Dm iii=Em IV=F V=G vi=Am vii\u00B0=Bdim','C major triads: '+row());
+    state.key.sevenths=true;
+    console.assert(row()==='Imaj7=Cmaj7 ii7=Dm7 iii7=Em7 IVmaj7=Fmaj7 V7=G7 vi7=Am7 vii\u00F87=Bm7b5','C major 7ths: '+row());
+    state.key={root:2,scale:'Dorian',sevenths:false};
+    console.assert(row()==='i=Dm ii=Em bIII=F IV=G v=Am vi\u00B0=Bdim bVII=C','D dorian: '+row());
+    console.assert(prefersFlats(5,SCALES[0])&&!prefersFlats(7,SCALES[0])&&prefersFlats(0,SCALES[5]),'key spelling');
+    const sr=state.recent; state.recent=[[55,59,62],[48,52,55],[50,54,57],[52,55,59]].map(ms=>({ms}));
+    console.assert(detectKey()[0].label==='G major','detect G major from G C D Em: '+detectKey()[0].label);
+    state.recent=sr; state.key=keep; state.flats=flats;
+  }
+  console.assert(SCALES.every(s=>s.degs.every(({d})=>d in DEG)&&new Set(s.degs.map(({d})=>DEG[d]%12)).size===s.degs.length),'scale degrees valid and distinct');
+  console.assert([...tonesOf(SCALES.find(s=>s.name==='Dorian'),2).all.keys()].map(p=>SHARP[p]).join(' ')==='D E F G A B C','D dorian notes');
+  console.assert(invText('3')==='1st inversion'&&invText('bb7')==='3rd inversion'&&invText('9')==='9 in bass','inversion labels');
+  { // songs survive the sheet round trip; bad rows are refused
+    const s={name:'T',bpm:100,chords:[{name:'C',tun:'40 45 50 55 59 64',capo:0,frets:[-1,3,2,0,1,0],ms:[48,52,55,60,64],beats:4}]};
+    console.assert(JSON.stringify(cleanSong(songRow(s)))===JSON.stringify(s),'song round trip');
+    console.assert(JSON.stringify(cleanTab({name:'Riff',src:'Drop D',capo:'2',text:'e|-0-|'}))==='{"name":"Riff","src":"Drop D","capo":2,"text":"e|-0-|"}'&&!cleanTab({name:'X',capo:'',text:'  '}),'tab rows');
+    console.assert(!cleanSong({name:'T',data:'{'})&&!cleanSong({name:'T',data:'{"bpm":5,"chords":[]}'}),'bad song rows refused');
+  }
+  { // tuner pitch detection: a sawtooth (rich in overtones) must not read an octave off
+    const sr=48000, wave=(hz,fn)=>Float32Array.from({length:4096},(_,i)=>fn((i*hz/sr)%1));
+    for(const hz of [41.2,82.41,196,329.63,659.3]){
+      const saw=detectPitch(wave(hz,p=>0.5*(2*p-1)),sr), sine=detectPitch(wave(hz,p=>0.5*Math.sin(2*Math.PI*p)),sr);
+      console.assert(Math.abs(1200*Math.log2(saw/hz))<3&&Math.abs(1200*Math.log2(sine/hz))<3,'tuner pitch '+hz+' -> '+saw+' / '+sine);
+    }
+    console.assert(detectPitch(new Float32Array(4096),sr)===null,'tuner: silence gives no pitch');
+  }
+  { // tab timing: the usual gap is an eighth, bar lines take no time
+    const r=convertTabText('e|-0--0--0-|-3------|\nB|----------|---------|\nG|----------|---------|\nD|----------|---------|\nA|----------|---------|\nE|----------|---------|',PRESETS[0].notes,0,PRESETS[0].notes,0);
+    console.assert(r.events.map(e=>e.beats+'@'+e.bar).join(' ')==='0.5@1 0.5@1 0.5@1 0.5@2','tab timing '+r.events.map(e=>e.beats+'@'+e.bar).join(' '));
+  }
+  { // numerals and key changes, from C major
+    const keep=state.key; state.key={...keep,root:0,scale:SCALES[0].name};
+    const nm=t=>{const c=parseNumeral(t,0); return c?spell(c):'?'};
+    console.assert(['I','vi','bVII','ii7','vii\u00B0','V7','III'].map(nm).join(' ')==='C Am Bb Dm7 Bdim G7 E','numerals '+['I','vi','bVII','ii7','vii\u00B0','V7','III'].map(nm).join(' '));
+    const toG=modulations().find(m=>m.name.startsWith('G major'));
+    console.assert(toG&&toG.path.map(c=>c.root+':'+c.chord.id).join(' ')==='9:m 2:7 7:maj','C to G: Am D7 G, got '+toG?.path.map(c=>c.root+':'+c.chord.id).join(' '));
+    state.key=keep;
+  }
+  { // finger numbers
+    const fg=fr=>fingering(fr,0).fingers.map(x=>x??'x').join('');
+    console.assert(fg([-1,3,2,0,1,0])==='x32010'&&fg([3,2,0,0,0,3])==='210003'&&fg([-1,-1,0,2,3,2])==='xx0132','open chord fingers '+fg([-1,-1,0,2,3,2]));
+    console.assert(fg([-1,-1,3,2,1,1])==='xx3211'&&fg([-1,0,2,2,2,0])==='x01230'&&fg([1,3,3,2,1,1])==='134211'&&fingering([1,3,3,2,1,1],0).barre.from===0&&fg([-1,2,4,4,3,2])==='x13421','barre fingers '+fg([-1,2,4,4,3,2]));
+  }
+  { // scale practice path: C major from fret 8 in standard, root to root and back
+    const p=scalePath(0,SCALES[0],8), names=p.up.map(n=>SHARP[pc(n.m)]).join(' ');
+    console.assert(names==='C D E F G A B C D E F G A B C'&&p.path.length===2*p.up.length-2,'scale path '+names);
+  }
+  { // practice cycle and stats
+    const P={scale:true,chord:false,changes:true,scalePool:'Major modes',progPool:'Pop'};
+    const a=exerciseAt(0,P,CIRCLE), b=exerciseAt(1,P,CIRCLE), c=exerciseAt(2,P,CIRCLE);
+    console.assert(a.kind==='scale'&&a.root===0&&a.scale.name==='Major (Ionian)'&&b.kind==='changes'&&c.root===7&&c.scale.name==='Dorian','practice cycle');
+    const q=exerciseAt(0,{chord:true,progPool:'Blues'},CIRCLE), qs=seqOf({...q,root:9});
+    console.assert(q.prog.name==='12-bar blues'&&qs.length===12&&qs[4].root===2&&qs[4].chord.id==='7','progression chords');
+    const t=keyTriad(7,4); console.assert(t.root===2&&t.chord.id==='maj'&&keyTriad(0,6).chord.id==='dim','key triads');
+    const st=practiceStats([{d:dayStr(0),min:10},{d:dayStr(0),min:5},{d:dayStr(1),min:20},{d:dayStr(3),min:7},{d:dayStr(9),min:30}]);
+    console.assert(st.today===15&&st.week===42&&st.streak===2,'practice stats '+JSON.stringify(st));
+    console.assert(practiceStats([{d:dayStr(1),min:3},{d:dayStr(2),min:3}]).streak===2,'streak still counts before today\u2019s practice');
+  }
+}
+</script>
+</body>
+</html>
