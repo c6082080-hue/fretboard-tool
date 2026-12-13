@@ -192,10 +192,7 @@ body:not(.help-on) .help{display:none}
 #pIdeas h3{font-size:14px;margin:10px 0 2px;color:var(--muted)}
 .tuner{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .tuner .big{font-size:34px;min-width:72px}
-.needle{position:relative;height:16px;background:var(--raise);border:1px solid var(--line);border-radius:8px;flex:1;min-width:220px}
-.needle::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--muted)}
-#tuNeedle{position:absolute;top:1px;bottom:1px;width:6px;margin-left:-3px;left:50%;border-radius:3px;background:var(--accent);transition:left .08s linear}
-#tuNeedle.ok{background:var(--dot)}
+.strobe{flex:1;min-width:220px;height:66px;border:1px solid var(--line);border-radius:8px;display:block}
 #tuStrings button.near{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 #tuStrings button.ok{background:var(--dot);color:#0b1214;border-color:var(--dot)}
 #fav[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
@@ -388,9 +385,9 @@ body:not(.help-on) .help{display:none}
   </section>
 
   <section class="panel finder vs-hide" aria-label="Tuner" data-tab="Tuner">
-    <p class="help">Tap Start and play one string at a time. The needle shows how far off you are; the string turns green when it is in tune. It follows the tuning at the top, custom ones too. Tap a string button to hear its note and tune by ear.</p>
+    <p class="help">Tap Start and play one string at a time. Like a classic strobe tuner: the stripes drift right when the string is sharp and left when it is flat, faster the further off it is. Tune until they stand still; the string turns green when it is within 5 cents. It follows the tuning at the top, custom ones too. Tap a string button to hear its note and tune by ear.</p>
     <div class="frow"><button class="primary" id="tuStart">Start tuner</button><a id="tuLive" class="primary btn" target="_blank" rel="noopener" hidden>Open the live tuner (uses your mic) &#8599;</a><span class="sub" id="tuMsg" role="status"></span></div>
-    <div class="tuner"><b class="big" id="tuNote">-</b><div class="needle" aria-hidden="true"><div id="tuNeedle"></div></div><span id="tuCents" class="sub" aria-live="polite"></span></div>
+    <div class="tuner"><b class="big" id="tuNote">-</b><canvas id="tuStrobe" class="strobe" aria-hidden="true"></canvas><span id="tuCents" class="sub" aria-live="polite"></span></div>
     <div class="frow" id="tuStrings"></div>
   </section>
 
@@ -1646,12 +1643,12 @@ function renderTuner(hz){
   }
   const btns=[...row.children]; btns.forEach(b=>b.classList.remove('near','ok'));
   $('tuStart').textContent=tuner?'Stop tuner':'Start tuner';
-  if(hz==null){ if(!tuner){$('tuNote').textContent='-'; $('tuCents').textContent=''; $('tuNeedle').style.left='50%';} return; }
+  if(hz==null){ if(!tuner){$('tuNote').textContent='-'; $('tuCents').textContent=''; strobe.cents=null; drawStrobe(0);} return; }
   let s=0; t.notes.forEach((m,i)=>{if(Math.abs(centsOff(hz,m))<Math.abs(centsOff(hz,t.notes[s]))) s=i});
   const near=Math.round(69+12*Math.log2(hz/440)), c=centsOff(hz,t.notes[s]), str=Math.abs(c)<150; // within 1.5 semitones of a string
   const shown=str?c:centsOff(hz,near), ok=Math.abs(shown)<=5;
   $('tuNote').textContent=noteName(str?t.notes[s]:near);
-  $('tuNeedle').style.left=(50+Math.max(-50,Math.min(50,shown))).toFixed(1)+'%'; $('tuNeedle').classList.toggle('ok',ok);
+  strobe.cents=Math.max(-60,Math.min(60,shown));
   $('tuCents').textContent=`${hz.toFixed(1)} Hz \u00B7 ${ok?'in tune':(shown>0?'+':'')+Math.round(shown)+' cents'+(shown>0?' (sharp)':' (flat)')}${str?' \u00B7 string '+(t.notes.length-s):''}`;
   if(str) btns[s].classList.add(ok?'ok':'near');
 }
@@ -1662,20 +1659,39 @@ async function startTuner(){
     audio();
     const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     const an=ctx.createAnalyser(); an.fftSize=4096; ctx.createMediaStreamSource(stream).connect(an);
-    const buf=new Float32Array(an.fftSize), tu={stream,hist:[]};
+    const buf=new Float32Array(an.fftSize), tu={stream,hist:[],miss:0};
     tu.timer=setInterval(()=>{
       an.getFloatTimeDomainData(buf); const hz=detectPitch(buf,ctx.sampleRate);
       let pk=0; for(let i=0;i<buf.length;i++) pk=Math.max(pk,Math.abs(buf[i]));
       $('tuMsg').textContent=pk<0.001?'Hearing nothing: check which mic the browser uses (icon left of the address bar).'
         :'Mic level: '+Math.min(100,Math.round(pk*100))+'%'+(hz?'':' (play one string and let it ring)');
-      if(hz){tu.hist=[...tu.hist.slice(-2),hz]; renderTuner([...tu.hist].sort((a,b)=>a-b)[tu.hist.length>>1]);} // median of 3 steadies the needle
+      if(hz){tu.miss=0; tu.hist=[...tu.hist.slice(-2),hz]; renderTuner([...tu.hist].sort((a,b)=>a-b)[tu.hist.length>>1]);} // median of 3 steadies the reading
+      else if(++tu.miss>6) strobe.cents=null; // note has died away: freeze the stripes
     },90);
-    tuner=tu; $('tuMsg').textContent='Listening: play one string.'; renderTuner(null);
+    tuner=tu; $('tuMsg').textContent='Listening: play one string.'; renderTuner(null); strobe.last=0; requestAnimationFrame(drawStrobe);
   }catch(e){
     $('tuMsg').textContent=isRemote()
       ?'The microphone is blocked here: Google no longer lets Apps Script pages use it. Tap Open the live tuner instead.'
       :'No microphone access ('+(e.name||'error')+'). Allow the mic for this page in the browser and try again.';
   }
+}
+// Strobe: three bands an octave apart scroll at a speed set by the cents error, and stand still in tune.
+const strobe={cents:null,phase:0,last:0};
+function drawStrobe(t){
+  const cv=$('tuStrobe'), w=cv.clientWidth, h=cv.clientHeight, dpr=window.devicePixelRatio||1;
+  if(!w) return;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr);}
+  const g=cv.getContext('2d'), c=strobe.cents, dt=strobe.last&&t?Math.min(0.1,(t-strobe.last)/1000):0; strobe.last=t;
+  if(c!=null) strobe.phase+=c*0.06*dt; // 0.06 stripe widths a second per cent: 1 cent is a slow crawl, 50 cents a blur
+  const cs=getComputedStyle(document.body), col=v=>cs.getPropertyValue(v).trim();
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle=col('--raise'); g.fillRect(0,0,w,h);
+  g.fillStyle=c==null?col('--line'):Math.abs(c)<=5?col('--dot'):col('--accent');
+  const rh=h/3;
+  [36,18,9].forEach((p,i)=>{
+    const off=(((strobe.phase*p*(1<<i))%p)+p)%p;
+    for(let x=off-p;x<w;x+=p) g.fillRect(x,i*rh+2,p/2,rh-4);
+  });
+  if(tuner) requestAnimationFrame(drawStrobe);
 }
 function stopTuner(){ if(!tuner) return; clearInterval(tuner.timer); tuner.stream.getTracks().forEach(t=>t.stop()); tuner=null; renderTuner(null); }
 $('tuStart').onclick=()=>tuner?stopTuner():startTuner();
@@ -2094,7 +2110,7 @@ function renderTabs(){
   if(ps.length>1) for(const p of ps){
     const n=p.dataset.tab==='Progression'?songNow().chords.length:0;
     const b=el('button','',p.dataset.tab+(n?` (${n})`:'')); b.setAttribute('role','tab'); b.setAttribute('aria-selected',p===cur);
-    b.onclick=()=>{state.tabs[v]=p.dataset.tab; save(); renderTabs()};
+    b.onclick=()=>{state.tabs[v]=p.dataset.tab; save(); renderTabs(); drawStrobe(0)};
     bar.append(b);
   }
   const h=el('button','help-btn','?'); h.title='Show help for each panel (key: ?)'; h.setAttribute('aria-label','Help'); h.setAttribute('aria-pressed',!!state.help);
