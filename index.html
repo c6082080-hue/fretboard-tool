@@ -65,6 +65,8 @@ main{padding:16px;display:grid;gap:14px}
 .srow{display:flex;gap:8px;align-items:center}
 .srow .n{width:70px;color:var(--muted);font-size:13px}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
+a.btn{display:inline-block;padding:6px 12px;border-radius:8px;text-decoration:none}
+a.btn[hidden]{display:none}
 .primary{background:var(--accent);color:#1a1205;border-color:var(--accent);font-weight:600}
 .danger{color:#ff8a80}
 .err{color:#ff8a80;font-size:13px;min-height:1em}
@@ -226,6 +228,7 @@ body:not(.help-on) .help{display:none}
   <button id="acc" aria-label="Switch sharps or flats">&#x266F;</button>
   <button id="labels" class="vs-hide">Dots: note names</button>
   <button id="sound" title="Piano or guitar sound">Sound: piano</button>
+  <label title="Volume">Vol <input type="range" id="vol" min="0" max="2" step="0.05" aria-label="Volume"></label>
   <label><input type="checkbox" id="show"> Show all notes</label>
   <label><input type="checkbox" id="lefty"> Left-handed</label>
   <span class="sync" id="sync" role="status"></span>
@@ -386,7 +389,7 @@ body:not(.help-on) .help{display:none}
 
   <section class="panel finder vs-hide" aria-label="Tuner" data-tab="Tuner">
     <p class="help">Tap Start and play one string at a time. The needle shows how far off you are; the string turns green when it is in tune. It follows the tuning at the top, custom ones too. Tap a string button to hear its note and tune by ear.</p>
-    <div class="frow"><button class="primary" id="tuStart">Start tuner</button><a id="tuLive" target="_blank" rel="noopener" hidden>Open the live tuner (uses your mic) &#8599;</a><span class="sub" id="tuMsg" role="status"></span></div>
+    <div class="frow"><button class="primary" id="tuStart">Start tuner</button><a id="tuLive" class="primary btn" target="_blank" rel="noopener" hidden>Open the live tuner (uses your mic) &#8599;</a><span class="sub" id="tuMsg" role="status"></span></div>
     <div class="tuner"><b class="big" id="tuNote">-</b><div class="needle" aria-hidden="true"><div id="tuNeedle"></div></div><span id="tuCents" class="sub" aria-live="polite"></span></div>
     <div class="frow" id="tuStrings"></div>
   </section>
@@ -476,7 +479,7 @@ state.recent??=[];
 state.key={root:0,scale:'Major (Ionian)',sevenths:false,...state.key};
 state.tab={src:'Standard',capo:0,text:'',...state.tab};
 state.savedTabs??=[];
-state.favs??=[]; state.sound??='piano'; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
+state.favs??=[]; state.sound??='piano'; state.vol??=1; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
 state.view??='full';
 state.smooth??=true;
 state.songs??=[{name:'My song',bpm:90,chords:[]}];
@@ -662,12 +665,12 @@ function identify(ms){
 }
 
 // ---- sound: a short piano-like tone at the exact pitch ----
-let ctx,master;
+let ctx,master,vol;
 function audio(){
   if(!ctx){
     ctx=new (window.AudioContext||window.webkitAudioContext)();
     master=ctx.createDynamicsCompressor(); // keeps big strums from clipping
-    master.connect(ctx.destination);
+    vol=ctx.createGain(); vol.gain.value=state.vol; master.connect(vol).connect(ctx.destination);
   }
   if(ctx.state==='suspended') ctx.resume();
   return ctx;
@@ -848,6 +851,9 @@ function setCapo(c){ // tapped shape moves with the capo, like re-clamping a rea
 $('capoDown').onclick=()=>setCapo(Math.max(0,state.capo-1));
 $('capoUp').onclick=()=>setCapo(Math.min(12,state.capo+1));
 $('acc').onclick=()=>{state.flats=!state.flats;save();render()};
+$('vol').value=state.vol;
+$('vol').oninput=e=>{state.vol=+e.target.value; if(vol) vol.gain.setTargetAtTime(state.vol,ctx.currentTime,0.02); save()};
+$('vol').onchange=()=>play(64);
 $('sound').onclick=()=>{state.sound=state.sound==='guitar'?'piano':'guitar'; save(); renderHeader(); [52,56,59,64].forEach((m,i)=>play(m,i*0.05))};
 $('labels').onclick=()=>{state.labels={names:'intervals',intervals:'fingers'}[state.labels]||'names';save();render()};
 $('show').onchange=e=>{state.showNotes=e.target.checked;save();render()};
@@ -1633,7 +1639,7 @@ function parseTunerHash(h){
 const tunerHash=parseTunerHash(location.hash);
 function renderTuner(hz){
   const t=tunerHash?.length?{notes:tunerHash}:current(), row=$('tuStrings');
-  if(window.google?.script?.run){const a=$('tuLive'); a.hidden=false; a.href=TUNER_URL+'#tuner='+current().notes.join('.');}
+  if(!location.hostname.endsWith('github.io')){const a=$('tuLive'); a.hidden=false; a.href=TUNER_URL+'#tuner='+current().notes.join('.');}
   if(row.childElementCount!==t.notes.length||row.dataset.t!==t.notes.join()){
     row.innerHTML=''; row.dataset.t=t.notes.join();
     t.notes.forEach((m,s)=>{const b=el('button','',noteName(m)+(Math.floor(m/12)-1)); b.title='Play this string\u2019s note'; b.onclick=()=>play(m); row.append(b);});
@@ -1652,6 +1658,7 @@ function renderTuner(hz){
 async function startTuner(){
   $('tuMsg').textContent='';
   try{
+    $('tuMsg').textContent='Asking for the microphone...';
     audio();
     const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     const an=ctx.createAnalyser(); an.fftSize=4096; ctx.createMediaStreamSource(stream).connect(an);
@@ -1660,10 +1667,10 @@ async function startTuner(){
       an.getFloatTimeDomainData(buf); const hz=detectPitch(buf,ctx.sampleRate);
       if(hz){tu.hist=[...tu.hist.slice(-2),hz]; renderTuner([...tu.hist].sort((a,b)=>a-b)[tu.hist.length>>1]);} // median of 3 steadies the needle
     },90);
-    tuner=tu; renderTuner(null);
+    tuner=tu; $('tuMsg').textContent='Listening: play one string.'; renderTuner(null);
   }catch(e){
     $('tuMsg').textContent=isRemote()
-      ?'The microphone is blocked here: Google no longer lets Apps Script pages use it. Use the live tuner link, or tune by ear with the string buttons.'
+      ?'The microphone is blocked here: Google no longer lets Apps Script pages use it. Tap Open the live tuner instead.'
       :'No microphone access ('+(e.name||'error')+'). Allow the mic for this page in the browser and try again.';
   }
 }
