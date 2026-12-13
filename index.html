@@ -31,6 +31,7 @@ main{padding:16px;display:grid;gap:14px}
 /* fretboard */
 .nowbar{position:sticky;left:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 12px 8px;font-size:14px}
 .nowbar #nowTxt b{color:var(--dot)}
+.nowplay{padding:3px 12px;font-size:13px;white-space:nowrap}
 .nowf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-left:auto}
 .nowf[hidden],.nowf [hidden]{display:none}
 .nowf button,.nowf select{padding:3px 8px;font-size:13px}
@@ -254,7 +255,7 @@ body:not(.help-on) .help{display:none}
 </header>
 
 <main>
-  <div class="board-wrap"><div class="nowbar" id="nowBar"><span id="nowTxt" aria-live="polite"></span>
+  <div class="board-wrap"><div class="nowbar" id="nowBar"><button class="primary nowplay" id="nowPlay"></button><span id="nowTxt" aria-live="polite"></span>
     <span class="nowf vs-hide" id="nowF">
       <span class="seg" role="group" aria-label="Which notes to show" id="nfNotes"><button data-n="all" title="Every note of the scale or chord">All</button><button data-n="arp" title="Only the 1st, 3rd and 5th">1 3 5</button><button data-n="root" title="Only the root note">Roots</button></span>
       <span class="seg" role="group" aria-label="CAGED position" id="nfCaged" title="Jump to one of the five CAGED positions of this chord or scale"><button data-c="C">C</button><button data-c="A">A</button><button data-c="G">G</button><button data-c="E">E</button><button data-c="D">D</button></span>
@@ -297,6 +298,7 @@ body:not(.help-on) .help{display:none}
       <div class="frow">
         <label><input type="checkbox" id="prMet"> Metronome</label>
         <label title="The app plays the notes or chords with you"><input type="checkbox" id="prAlong"> Play along</label>
+        <label title="Before each exercise, the app plays it once while the neck shows it; the exercise timer waits"><input type="checkbox" id="prPreview"> Listen first</label>
         <label>Tempo <input type="number" id="prBpm" min="30" max="240" style="width:70px"> BPM</label>
         <button class="primary" id="prStart">&#x25B6; Start practice</button>
       </div>
@@ -538,7 +540,7 @@ state.smooth??=true;
 state.songs??=[{name:'My song',bpm:90,chords:[]}];
 state.songIdx??=0;
 state.progAuto??=true;
-state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,bpm:80,...state.practice};
+state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,preview:true,bpm:80,...state.practice};
 state.practiceLog??=[];
 state.practiceLog.forEach(p=>{p.id??=Math.random().toString(36).slice(2,10); p.what??='Practice session'}); // ids let two devices merge their logs
 state.weekGoal??=60; state.myStrums=(state.myStrums||[]).filter(p=>/^([DU-]{6}|[DU-]{8})$/.test(p)); state.train={mode:'note',frets:12,ear:'int',stats:{},last:'',...state.train};
@@ -876,7 +878,23 @@ function cagedBox(shape,root,notes=current().notes){
   if(hi>FRETS){lo-=12; hi-=12}
   return [Math.max(0,lo),hi];
 }
+// One transport button that stays with the pinned neck: plays/stops the song, or runs the practice session.
+function renderNowPlay(){
+  const b=$('nowPlay'); let txt, off=false;
+  if(prog||tabPlay) txt='\u25A0 Stop';
+  else if(pr) txt=pr.paused?'\u25B6 Resume':'\u275A\u275A Pause';
+  else if(state.view==='practice') txt='\u25B6 Start practice';
+  else { txt='\u25B6 Play song'; off=!songNow().chords.length; }
+  b.textContent=txt; b.disabled=off; b.title=off?'Add chords to a song (Progression tab) to play it':'';
+  b.hidden=state.view==='simple'&&!prog&&!tabPlay;
+}
+$('nowPlay').onclick=()=>{
+  if(prog) stopSong(); else if(tabPlay) stopTabPlay();
+  else if(pr) $('prPause').click(); else if(state.view==='practice') startPractice(); else playSong();
+  renderNowPlay();
+};
 function renderNowBar(ms,best,ov){
+  renderNowPlay();
   const NF=state.neck, parts=[], esc=x=>String(x).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'); // names can come from the sheet
   const box=ov&&NF.caged?cagedBox(NF.caged,ov.root):null;
   if(NF.caged&&ov&&!box) NF.caged=null;
@@ -1674,6 +1692,7 @@ $('tCopy').onclick=()=>{
 let tabPlay=null;
 const lastBar=()=>tabEvents.at(-1)?.bar||1;
 function renderTabPlay(){
+  renderNowPlay();
   const P=state.tabPlay, n=lastBar();
   $('tPlay').disabled=!tabEvents.length; $('tPlay').innerHTML=tabPlay?'&#x25A0; Stop':'&#x25B6; Play';
   $('tBpm').value=P.bpm; $('tLoop').checked=P.loop;
@@ -1681,7 +1700,7 @@ function renderTabPlay(){
   $('tFrom').disabled=$('tTo').disabled=!P.loop;
   if(!tabPlay) $('tPos').textContent=tabEvents.length?`${n} bar${n>1?'s':''}`:'';
 }
-function stopTabPlay(){ if(tabPlay){clearInterval(tabPlay.timer); tabPlay=null;} renderTabPlay(); }
+function stopTabPlay(){ if(tabPlay){clearInterval(tabPlay.timer); tabPlay=null;} renderTabPlay(); renderNowPlay(); }
 function startTabPlay(){
   stopTabPlay(); stopSong(); audio();
   const P=state.tabPlay, from=Math.min(P.from,lastBar()), to=Math.max(from,Math.min(P.to,lastBar()));
@@ -1979,6 +1998,7 @@ function addToSong(){
   $('pHint').textContent=''; songChanged();
 }
 function renderProg(){
+  renderNowPlay();
   const song=songNow(), t=current(), sel=$('pSong'); sel.innerHTML='';
   state.songs.forEach((s,i)=>sel.append(new Option(s.name,i))); sel.value=state.songIdx;
   if(document.activeElement!==$('pName')) $('pName').value=song.name;
@@ -2084,7 +2104,7 @@ $('pTrUp').onclick=()=>transposeSong(1);
 $('pCopy').onclick=()=>navigator.clipboard.writeText($('pSheetTxt').textContent).then(()=>$('pCopyMsg').textContent='Copied',()=>$('pCopyMsg').textContent='Select the text and copy it');
 $('pDrums').onchange=e=>{const s=songNow(); if(e.target.value) s.drums=e.target.value; else delete s.drums; songChanged();};
 
-function stopSong(){if(!prog) return; prog=null; stopClock(); renderProg()}
+function stopSong(){if(!prog) return; prog=null; stopClock(); renderProg(); renderNowPlay()}
 function playSong(){
   if(prog) return stopSong();
   stopPractice();
@@ -2264,9 +2284,10 @@ function startExercise(k){
   state.flats=prefersFlats(ex.kind==='chord'&&ex.prog.minor?pc(ex.root+3):ex.root,ex.kind==='scale'?ex.scale:SCALES[0]);
   if(ex.kind==='scale'){
     state.scale={root:ex.root,name:ex.scale.name}; state.overlay='scale'; selected={};
-    pr.starts=scaleStarts(ex.root,ex.scale); pr.pass=0; nextPass(); save(); render(); showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); return;
+    pr.starts=scaleStarts(ex.root,ex.scale); pr.pass=0; nextPass(); pr.pv=pr.pvN=state.practice.preview?Math.ceil(pr.sp.up.length/2):0; save(); render(); showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); return;
   }
   state.overlay='none'; selected={}; pr.seq=seqOf(ex); pr.frets=pr.seq.map(c=>commonShape(c.root,c.chord)?.frets);
+  pr.pv=pr.pvN=state.practice.preview?Math.ceil(pr.seq.length*2/4)*4:0; // 2 beats a chord, rounded to whole bars
   save(); render(); if(pr.frets[0]) showFrets(pr.frets[0]);
 }
 // Scale practice: one 5-fret hand position at a time, root to root, up and back down.
@@ -2291,6 +2312,17 @@ const shapeOf=fr=>{const f=fr.filter(x=>x>state.capo); return {frets:fr,low:f.le
 function prBeat(beat,t){
   const P=state.practice, ex=pr.ex;
   if(P.met) click(t,beat%4===0);
+  if(pr.pv>0){ // listen first: the scale run up in eighths, or each chord strummed for 2 beats
+    const k=pr.pvN-pr.pv--, fc=focus;
+    if(ex.kind==='scale') for(const h of [0,1]){
+      const n=pr.sp.up[2*k+h]; if(!n) continue; const tt=t+h*30/P.bpm;
+      play(n.m,Math.max(0,tt-ctx.currentTime)); atTime(tt,()=>{ if(pr&&focus===fc){fc.cur=n.s+':'+n.f; renderBoard();} });
+    }
+    else if(k%2===0){ const fr=pr.frets[k/2]; if(fr){ strumAt(notesOf(fr),t); atTime(t,()=>{ if(pr) showFrets(fr) }); } }
+    if(!pr.pv) atTime(t+60/P.bpm,()=>{ if(!pr) return; if(focus===fc&&fc) fc.cur=null; if(ex.kind!=='scale'&&pr.frets[0]) showFrets(pr.frets[0]); renderBoard(); renderPractice(); });
+    atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%4); d.classList.toggle('accent',j===0)}));
+    return;
+  }
   if(ex.kind==='scale'&&pr.sp.path.length){
     if(pr.step>=pr.sp.path.length) nextPass();
     const i=pr.step++, n=pr.sp.path[i], fc=focus;
@@ -2307,7 +2339,7 @@ function prBeat(beat,t){
 const prLens=()=>{const P=state.practice, total=P.len*60000; return {total,seg:Math.min(P.seg*60000,total)}};
 function prTick(){ // counts only unpaused time, so a pause doesn't eat the session
   if(!pr) return;
-  const now=performance.now(); if(!pr.paused){pr.done+=now-pr.last; pr.seg+=now-pr.last;} pr.last=now;
+  const now=performance.now(); if(!pr.paused){pr.done+=now-pr.last; if(!pr.pv) pr.seg+=now-pr.last;} pr.last=now;
   const L=prLens();
   if(pr.done>=L.total) return finishPractice(true);
   if(pr.seg>=L.seg) startExercise(pr.k+1);
@@ -2389,14 +2421,14 @@ function renderPractice(){
   $('prLen').value=P.len; $('prSeg').value=P.seg; $('prRoots').value=P.roots;
   $('prScale').checked=P.scale; $('prChord').checked=P.chord; $('prChanges').checked=P.changes;
   $('prScalePool').value=P.scalePool; $('prChordPool').value=P.progPool; $('prScalePool').disabled=!P.scale; $('prChordPool').disabled=!P.chord;
-  $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM';
+  $('prPreview').checked=P.preview; $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM';
   const s=practiceStats();
   $('prStats').textContent=prMsg+`Today ${s.today} min \u00B7 last 7 days ${s.week} min \u00B7 streak ${s.streak} day${s.streak===1?'':'s'}`;
-  renderGoal();
+  renderGoal(); renderNowPlay();
   $('prSetup').hidden=!!pr; $('prRun').hidden=!pr;
   if(!pr) return;
   const info=exInfo(pr.ex), nx=exerciseAt(pr.k+1);
-  $('prKind').textContent=`${KIND[pr.ex.kind]} \u00B7 exercise ${pr.k+1}`;
+  $('prKind').textContent=`${KIND[pr.ex.kind]} \u00B7 exercise ${pr.k+1}${pr.pv>0?' \u00B7 listen first, then play':''}`;
   $('prName').textContent=info.name; $('prHow').textContent=info.how;
   $('prPause').textContent=pr.paused?'\u25B6 Resume':'Pause';
   $('prNext').textContent=`Next: ${KIND[nx.kind].toLowerCase()}, ${exInfo(nx).name}`;
@@ -2405,7 +2437,7 @@ function renderPractice(){
 const setP=(k,v)=>{state.practice[k]=v; save(); renderPractice()};
 for(const [id,k] of [['prLen','len'],['prSeg','seg']]) $(id).onchange=e=>setP(k,+e.target.value);
 for(const [id,k] of [['prRoots','roots'],['prScalePool','scalePool'],['prChordPool','progPool']]) $(id).onchange=e=>setP(k,e.target.value);
-for(const [id,k] of [['prScale','scale'],['prChord','chord'],['prChanges','changes'],['prMet','met'],['prMet2','met'],['prAlong','along'],['prAlong2','along']]) $(id).onchange=e=>setP(k,e.target.checked);
+for(const [id,k] of [['prScale','scale'],['prChord','chord'],['prChanges','changes'],['prMet','met'],['prMet2','met'],['prAlong','along'],['prAlong2','along'],['prPreview','preview']]) $(id).onchange=e=>setP(k,e.target.checked);
 $('prBpm').onchange=e=>{const v=Math.round(+e.target.value); setP('bpm',v>=30&&v<=240?v:state.practice.bpm)};
 const tempo=d=>{const v=Math.max(30,Math.min(240,state.practice.bpm+d)); if(pr&&clock) clock.bpm=v; setP('bpm',v)};
 $('prSlower').onclick=()=>tempo(-5); $('prFaster').onclick=()=>tempo(5);
