@@ -1918,7 +1918,7 @@ function songNow(){
   if(!(state.songIdx<state.songs.length)) state.songIdx=0;
   return state.songs[state.songIdx];
 }
-function songChanged(){save(); renderProg(); clearTimeout(songTimer); songTimer=setTimeout(pushLibrary,1500)} // one sheet save per burst of edits
+function songChanged(){const y=scrollY; save(); renderProg(); if(scrollY!==y) scrollTo(0,y); clearTimeout(songTimer); songTimer=setTimeout(pushLibrary,1500)} // one sheet save per burst of edits
 function uniqueSongName(base){let n=base, i=2; while(state.songs.some(s=>s.name.toLowerCase()===n.toLowerCase())) n=base+' '+i++; return n}
 // The chord's saved shape, or the nearest shape of the same chord if the tuning, shift or capo changed since.
 // shortcut: a re-voiced slash chord loses its bass note; pass the bass to bestShape if that matters.
@@ -2064,7 +2064,7 @@ function renderStrum(){
     [...st].forEach((x,i)=>{
       const b=el('button',x==='-'?'':x,x); b.append(el('small','',count[i]));
       b.setAttribute('aria-label',`${count[i]==='&'?'and':'beat '+count[i]}: ${x==='D'?'down':x==='U'?'up':'rest'}`);
-      b.onclick=()=>{const p=[...songNow().strum]; p[i]={D:'U',U:'-','-':'D'}[p[i]]; songNow().strum=p.join(''); songChanged()};
+      b.onclick=()=>{const p=[...songNow().strum]; p[i]={D:'U',U:'-','-':'D'}[p[i]]; songNow().strum=p.join(''); songChanged(); $('pStrumGrid').children[i]?.focus({preventScroll:true})}; // rebuilding the grid must not lose your place
       grid.append(b);
     });
     $('pStrumLen').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===st.length));
