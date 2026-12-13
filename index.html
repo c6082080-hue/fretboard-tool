@@ -29,6 +29,11 @@ button:disabled{opacity:.4;cursor:not-allowed}
 main{padding:16px;display:grid;gap:14px}
 
 /* fretboard */
+.nowbar{position:sticky;left:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 12px 8px;font-size:14px}
+.nowbar #nowTxt b{color:var(--dot)}
+.nowf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-left:auto}
+.nowf[hidden],.nowf [hidden]{display:none}
+.nowf button,.nowf select{padding:3px 8px;font-size:13px}
 .board-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 0 4px}
 .board{display:inline-block;min-width:100%}
 .row{display:flex;height:44px}
@@ -232,7 +237,12 @@ body:not(.help-on) .help{display:none}
 </header>
 
 <main>
-  <div class="board-wrap"><div class="board" id="board"></div></div>
+  <div class="board-wrap"><div class="nowbar" id="nowBar"><span id="nowTxt" aria-live="polite"></span>
+    <span class="nowf vs-hide" id="nowF">
+      <span class="seg" role="group" aria-label="Which notes to show" id="nfNotes"><button data-n="all" title="Every note of the scale or chord">All</button><button data-n="arp" title="Only the 1st, 3rd and 5th">1 3 5</button><button data-n="root" title="Only the root note">Roots</button></span>
+      <label>Frets <select id="nfFrom" aria-label="From fret"></select> to <select id="nfTo" aria-label="To fret"></select></label>
+      <button id="nfHide" title="Take the scale or chord dots off the neck">Hide</button>
+    </span></div><div class="board" id="board"></div></div>
 
   <div class="piano-wrap vs-hide" aria-label="Piano"><div class="piano" id="piano"></div></div>
 
@@ -477,7 +487,7 @@ state.recent??=[];
 state.key={root:0,scale:'Major (Ionian)',sevenths:false,...state.key};
 state.tab={src:'Standard',capo:0,text:'',...state.tab};
 state.savedTabs??=[];
-state.favs??=[]; state.sound??='piano'; state.vol??=1; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
+state.neck={notes:'all',from:0,to:FRETS,...state.neck}; state.favs??=[]; state.sound??='piano'; state.vol??=1; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
 state.view??='full';
 state.smooth??=true;
 state.songs??=[{name:'My song',bpm:90,chords:[]}];
@@ -766,6 +776,9 @@ function renderBoard(){
   const ms=selectedNotes(), best=ms.length>1?identify(ms)[0]:null;
   const ov=overlayNow(), selCtx=best?{root:best.root,all:tonesOf(best.chord,best.root).all}:ov;
   const fg=state.labels==='fingers'?fingering(heldFrets()).fingers:null;
+  const NF=state.neck, inRange=f=>f>=NF.from&&f<=NF.to;
+  const keep=(m,f)=>inRange(f)&&(NF.notes==='all'||(NF.notes==='root'?pc(m)===ov.root:/^[b#]?[135]$/.test(ov.all.get(pc(m)))));
+  renderNowBar(ms,best,ov);
   board.classList.toggle('lefty',state.lefty);
   board.innerHTML='';
   for(let s=n-1;s>=0;s--){ // highest-numbered string on top, like tab
@@ -784,8 +797,8 @@ function renderBoard(){
       else if(focus&&focus.cur===s+':'+f) b.append(el('span','dot hit',label(m,ov)));
       else if(focus){ if(focus.cells.has(s+':'+f)) b.append(el('span','dot ghost tone'+(ov&&pc(m)===ov.root?' root':''),label(m,ov))); }
       else if(m===hit) b.append(el('span','dot hit',label(m,ov)));
-      else if(ov&&ov.all.has(pc(m))) b.append(el('span','dot ghost tone'+(pc(m)===ov.root?' root':''),label(m,ov)));
-      else if(state.showNotes) b.append(el('span','dot ghost',label(m,ov)));
+      else if(ov&&ov.all.has(pc(m))&&keep(m,f)) b.append(el('span','dot ghost tone'+(pc(m)===ov.root?' root':''),label(m,ov)));
+      else if(state.showNotes&&inRange(f)&&!(ov&&ov.all.has(pc(m)))) b.append(el('span','dot ghost',label(m,ov)));
       row.append(b);
     }
     board.append(row);
@@ -806,6 +819,30 @@ function renderBoard(){
   if(pr) renderPrShow();
 }
 
+// One line saying what the dots on the neck are, plus the filters for them.
+function renderNowBar(ms,best,ov){
+  const NF=state.neck, parts=[], esc=x=>String(x).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'); // names can come from the sheet
+  if(pr) parts.push('Practice: the notes of the current exercise');
+  else if(ov){
+    const what=state.overlay==='chord'?chordName(state.finder.root,chordById(state.finder.type))+' chord tones':noteName(state.scale.root)+' '+scaleNow().name+' scale';
+    const which=NF.notes==='root'?'roots only':NF.notes==='arp'?'1, 3 and 5 only':ov.all.size+' notes';
+    parts.push('<b>'+esc(what)+'</b> ('+which+(NF.from>0||NF.to<FRETS?', frets '+NF.from+' to '+NF.to:'')+')');
+  }
+  if(ms.length) parts.push('tapped: <b>'+esc(best?best.name:ms.map(noteName).join(' '))+'</b>');
+  if(state.showNotes) parts.push('all other notes faded');
+  $('nowTxt').innerHTML='Showing: '+(parts.length?parts.join(' \u00B7 '):'nothing yet. Tap the neck, or pick a chord or scale below.');
+  $('nowF').hidden=!ov&&!state.showNotes;
+  $('nfNotes').hidden=$('nfHide').hidden=!ov;
+  $('nfNotes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===NF.notes));
+  for(const [id,v] of [['nfFrom',NF.from],['nfTo',NF.to]]){
+    const sel=$(id); if(!sel.options.length) for(let f=0;f<=FRETS;f++) sel.append(new Option(f?String(f):'open',f));
+    sel.value=v;
+  }
+}
+$('nfNotes').onclick=e=>{const b=e.target.closest('button'); if(!b) return; state.neck.notes=b.dataset.n; save(); renderBoard()};
+$('nfFrom').onchange=e=>{const v=+e.target.value; state.neck.from=v; if(state.neck.to<v) state.neck.to=v; save(); renderBoard()};
+$('nfTo').onchange=e=>{const v=+e.target.value; state.neck.to=v; if(state.neck.from>v) state.neck.from=v; save(); renderBoard()};
+$('nfHide').onclick=()=>{state.overlay='none'; save(); render()};
 function selectedNotes(){ // string order (low string first), which is also strum order
   const t=current();
   return Object.keys(selected).map(Number).sort((a,b)=>a-b)
