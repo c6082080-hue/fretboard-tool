@@ -204,6 +204,12 @@ body:not(.help-on) .help{display:none}
 .tuner .big{font-size:34px;min-width:72px}
 .strobe{flex:1;min-width:220px;height:66px;border:1px solid var(--line);border-radius:8px;display:block}
 #tuStrings button.near{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#trPanel [hidden]{display:none!important}
+#trAns button.ok{background:var(--dot);color:#0b1214;border-color:var(--dot)}
+#trAns button.bad{border-color:#e66;color:#e66}
+.goalbar{flex:1;min-width:120px;max-width:260px;height:10px;background:var(--raise);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.goalbar div{height:100%;width:0;background:var(--accent)}
+.goalbar div.done{background:var(--dot)}
 #tuStrings button.ok{background:var(--dot);color:#0b1214;border-color:var(--dot)}
 #fav[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 </style>
@@ -245,6 +251,7 @@ body:not(.help-on) .help{display:none}
   <div class="board-wrap"><div class="nowbar" id="nowBar"><span id="nowTxt" aria-live="polite"></span>
     <span class="nowf vs-hide" id="nowF">
       <span class="seg" role="group" aria-label="Which notes to show" id="nfNotes"><button data-n="all" title="Every note of the scale or chord">All</button><button data-n="arp" title="Only the 1st, 3rd and 5th">1 3 5</button><button data-n="root" title="Only the root note">Roots</button></span>
+      <span class="seg" role="group" aria-label="CAGED position" id="nfCaged" title="Jump to one of the five CAGED positions of this chord or scale"><button data-c="C">C</button><button data-c="A">A</button><button data-c="G">G</button><button data-c="E">E</button><button data-c="D">D</button></span>
       <label>Frets <select id="nfFrom" aria-label="From fret"></select> to <select id="nfTo" aria-label="To fret"></select></label>
       <button id="nfHide" title="Take the scale or chord dots off the neck">Hide</button>
     </span></div><div class="board" id="board"></div></div>
@@ -268,7 +275,7 @@ body:not(.help-on) .help{display:none}
   <div class="tabs" role="tablist" aria-label="Panels" id="ptabs"></div>
 
   <section class="panel finder vp-only" aria-label="Practice" data-tab="Practice">
-    <p class="help">Pick a session length and what to practise, then Start. The neck lights up what to play; play along with the clicks. Paused time does not count. Minutes are logged on this device.</p>
+    <p class="help">Pick a session length and what to practise, then Start. The neck lights up what to play; play along with the clicks. Paused time does not count. Minutes (and Train rounds) are logged and synced to the Practice tab of your Google Sheet; the weekly goal runs Monday to Sunday.</p>
     <div id="prSetup">
       <h2 class="ph">Practice session</h2>
       <div class="frow">
@@ -289,6 +296,7 @@ body:not(.help-on) .help{display:none}
       </div>
       <div class="err" id="prErr" role="alert"></div>
       <div class="sub" id="prStats"></div>
+      <div class="frow"><label>Weekly goal <input type="number" id="prGoal" min="10" max="3000" step="10" style="width:80px"> min</label><div class="goalbar" aria-hidden="true"><div id="prGoalBar"></div></div><span class="sub" id="prGoalTxt"></span></div>
     </div>
     <div id="prRun" hidden>
       <div class="prnow"><span class="sub" id="prKind"></span><b class="big" id="prName"></b><span class="sub" id="prHow"></span></div>
@@ -405,6 +413,24 @@ body:not(.help-on) .help{display:none}
     </details>
   </section>
 
+  <section class="panel finder vs-hide" aria-label="Train" data-tab="Train" id="trPanel">
+    <p class="help">Two quick games of 20 questions. Find the note: the app names a note and a string, and you tap it on the neck. Ear training: listen, then pick the interval or chord type. Anything you miss comes up more often until you get it right. Each round is logged as practice.</p>
+    <div class="frow">
+      <span class="seg" role="group" aria-label="Game" id="trMode"><button data-m="note">Find the note</button><button data-m="ear">Ear training</button></span>
+      <label id="trNoteOpts">Up to fret <select id="trFrets"><option>5</option><option>12</option><option>24</option></select></label>
+      <label id="trEarOpts">Listen for <select id="trEarSet"><option value="int">Intervals</option><option value="chord">Chord types</option></select></label>
+      <button class="primary" id="trStart">Start</button>
+    </div>
+    <div id="trRun" hidden>
+      <div class="frow"><b class="big" id="trQ"></b><button id="trAgain">Play again</button><button id="trStop">Stop</button></div>
+      <div class="keyrow" id="trAns"></div>
+      <div class="sub" id="trFeed" aria-live="polite"></div>
+    </div>
+    <div class="sub" id="trScore"></div>
+    <div class="sub" id="trWeak"></div>
+    <div class="sub" id="trGoal"></div>
+  </section>
+
   <section class="panel finder vs-hide" aria-label="Tuner" data-tab="Tuner">
     <p class="help">Tap Start and play one string at a time. Like a classic strobe tuner: the stripes drift right when the string is sharp and left when it is flat, faster the further off it is. Tune until they stand still; the string turns green when it is within 5 cents. It stops by itself after a minute without a note. It follows the tuning at the top, custom ones too. Tap a string button to hear its note and tune by ear.</p>
     <div class="frow"><button class="primary" id="tuStart">Start tuner</button><a id="tuLive" class="primary btn" target="_blank" rel="noopener" hidden>Open the live tuner (uses your mic) &#8599;</a><span class="sub" id="tuMsg" role="status"></span></div>
@@ -505,6 +531,8 @@ state.songIdx??=0;
 state.progAuto??=true;
 state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,bpm:80,...state.practice};
 state.practiceLog??=[];
+state.practiceLog.forEach(p=>{p.id??=Math.random().toString(36).slice(2,10); p.what??='Practice session'}); // ids let two devices merge their logs
+state.weekGoal??=60; state.train={mode:'note',frets:12,ear:'int',stats:{},last:'',...state.train};
 const save=()=>localStorage.setItem(LS,JSON.stringify(state));
 
 let selected={};   // string index -> fret
@@ -830,19 +858,34 @@ function renderBoard(){
 }
 
 // One line saying what the dots on the neck are, plus the filters for them.
+// The fret box of a CAGED shape for a root, in a tuning laid out like standard (4ths with one 3rd). null otherwise.
+function cagedBox(shape,root,notes=current().notes){
+  if(notes.length!==6||notes.slice(1).map((m,i)=>m-notes[i]).join()!=='5,5,5,4,5') return null;
+  const e=pc(root-notes[0]), a=pc(root-notes[1]), d=pc(root-notes[2]);
+  let [lo,hi]={C:[a-3,a],A:[a-1,a+2],G:[e-3,e],E:[e-1,e+2],D:[d,d+3]}[shape];
+  if(lo<-1){lo+=12; hi+=12} // -1 is only the extra scale fret below an open shape
+  if(hi>FRETS){lo-=12; hi-=12}
+  return [Math.max(0,lo),hi];
+}
 function renderNowBar(ms,best,ov){
   const NF=state.neck, parts=[], esc=x=>String(x).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'); // names can come from the sheet
-  if(pr) parts.push('Practice: the notes of the current exercise');
+  const box=ov&&NF.caged?cagedBox(NF.caged,ov.root):null;
+  if(NF.caged&&ov&&!box) NF.caged=null;
+  if(box){NF.from=box[0]; NF.to=box[1];}
+  if(train&&train.q?.mode==='note') parts.push('Note game: tap the note asked in the Train tab');
+  else if(pr) parts.push('Practice: the notes of the current exercise');
   else if(ov){
     const what=state.overlay==='chord'?chordName(state.finder.root,chordById(state.finder.type))+' chord tones':noteName(state.scale.root)+' '+scaleNow().name+' scale';
     const which=NF.notes==='root'?'roots only':NF.notes==='arp'?'1, 3 and 5 only':ov.all.size+' notes';
-    parts.push('<b>'+esc(what)+'</b> ('+which+(NF.from>0||NF.to<FRETS?', frets '+NF.from+' to '+NF.to:'')+')');
+    parts.push('<b>'+esc(what)+'</b> ('+which+(box?', '+NF.caged+' shape, frets '+NF.from+' to '+NF.to:NF.from>0||NF.to<FRETS?', frets '+NF.from+' to '+NF.to:'')+')');
   }
   if(ms.length) parts.push('tapped: <b>'+esc(best?best.name:ms.map(noteName).join(' '))+'</b>');
   if(state.showNotes) parts.push('all other notes faded');
   $('nowTxt').innerHTML='Showing: '+(parts.length?parts.join(' \u00B7 '):'nothing yet. Tap the neck, or pick a chord or scale below.');
-  $('nowF').hidden=!ov&&!state.showNotes;
+  $('nowF').hidden=(!ov&&!state.showNotes)||!!(train&&train.q?.mode==='note');
   $('nfNotes').hidden=$('nfHide').hidden=!ov;
+  $('nfCaged').hidden=!ov||!cagedBox('E',ov.root);
+  $('nfCaged').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===NF.caged));
   $('nfNotes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===NF.notes));
   for(const [id,v] of [['nfFrom',NF.from],['nfTo',NF.to]]){
     const sel=$(id); if(!sel.options.length) for(let f=0;f<=FRETS;f++) sel.append(new Option(f?String(f):'open',f));
@@ -850,8 +893,11 @@ function renderNowBar(ms,best,ov){
   }
 }
 $('nfNotes').onclick=e=>{const b=e.target.closest('button'); if(!b) return; state.neck.notes=b.dataset.n; save(); renderBoard()};
-$('nfFrom').onchange=e=>{const v=+e.target.value; state.neck.from=v; if(state.neck.to<v) state.neck.to=v; save(); renderBoard()};
-$('nfTo').onchange=e=>{const v=+e.target.value; state.neck.to=v; if(state.neck.from>v) state.neck.from=v; save(); renderBoard()};
+$('nfCaged').onclick=e=>{const b=e.target.closest('button'); if(!b) return; const N=state.neck;
+  if(N.caged===b.dataset.c){N.caged=null; N.from=0; N.to=FRETS} else N.caged=b.dataset.c;
+  save(); renderBoard()};
+$('nfFrom').onchange=e=>{state.neck.caged=null; const v=+e.target.value; state.neck.from=v; if(state.neck.to<v) state.neck.to=v; save(); renderBoard()};
+$('nfTo').onchange=e=>{state.neck.caged=null; const v=+e.target.value; state.neck.to=v; if(state.neck.from>v) state.neck.from=v; save(); renderBoard()};
 $('nfHide').onclick=()=>{state.overlay='none'; save(); render()};
 function selectedNotes(){ // string order (low string first), which is also strum order
   const t=current();
@@ -880,6 +926,7 @@ function renderReadout(ms){
 $('board').addEventListener('click',e=>{
   const b=e.target.closest('button.cell'); if(!b||b.disabled) return;
   const s=+b.dataset.s, f=+b.dataset.f;
+  if(train&&train.q?.mode==='note'){ if(!train.lock) trTap(s,f); return; }
   if(selected[s]===f) delete selected[s]; else selected[s]=f;
   play(current().notes[s]+f);
   hit=null; renderBoard();
@@ -1746,6 +1793,103 @@ function drawStrobe(t){
 function stopTuner(){ if(!tuner) return; clearInterval(tuner.timer); tuner.stream.getTracks().forEach(t=>t.stop()); tuner=null; renderTuner(null); }
 $('tuStart').onclick=()=>tuner?stopTuner():startTuner();
 
+// ---- Train: note-finding game and ear training; misses come back more often ----
+let train=null; // {q, n, right, start, lock}
+const TR_INT=[1,2,3,4,5,6,7,8,9,10,11,12], TR_CH=['maj','m','dim','aug','7','maj7','m7','sus4'], TR_N=20;
+const trKey=q=>q.mode==='note'?'n:'+q.s+':'+q.p:q.mode+':'+q.v;
+const trWeight=k=>{const x=state.train.stats[k]; return x?1+6*x.miss/x.n:2}; // unseen = 2, often missed = up to 7
+const intName=v=>v===12?'octave':INTERVALS[v];
+function trLabel(k){
+  const [m,a,b]=k.split(':');
+  return m==='n'?noteName(+b)+' on string '+(current().notes.length-a):m==='int'?intName(+a):chordById(a).label;
+}
+function trPick(pool){
+  const w=pool.map(q=>trWeight(trKey(q))); let r=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<pool.length;i++) if((r-=w[i])<0) return pool[i];
+  return pool.at(-1);
+}
+function trPool(){
+  const T=state.train, t=current();
+  if(T.mode==='ear') return (T.ear==='int'?TR_INT:TR_CH).map(v=>({mode:T.ear,v}));
+  const pool=[];
+  t.notes.forEach((m,s)=>{const seen=new Set(); for(let f=state.capo;f<=+T.frets;f++){const p=pc(m+f); if(!seen.has(p)){seen.add(p); pool.push({mode:'note',s,p})}}});
+  return pool;
+}
+function trPlay(){
+  const q=train?.q; if(!q||q.mode==='note') return;
+  if(q.mode==='int'){play(q.root); play(q.root+q.v,0.8);}
+  else chordById(q.v).degs.forEach(({d},i)=>play(q.root+DEG[d],i*0.06));
+}
+function trQuestion(){
+  const pool=trPool(); let q;
+  do q={...trPick(pool)}; while(pool.length>1&&train.q&&trKey(q)===trKey(train.q)); // never the same question twice running
+  q.root=45+Math.floor(Math.random()*12); train.q=q; train.lock=false;
+  selected={}; focus=q.mode==='note'?{cells:new Set(),cur:null}:null; renderBoard(); // the note game hides the dots
+  $('trFeed').textContent='';
+  const box=$('trAns'); box.innerHTML='';
+  if(q.mode==='note'){ const t=current(); $('trQ').textContent=`Find ${noteName(q.p)} on string ${t.notes.length-q.s} (${noteName(t.notes[q.s])})`; }
+  else{
+    $('trQ').textContent=q.mode==='int'?'Which interval?':'Which chord type?';
+    (q.mode==='int'?TR_INT:TR_CH).forEach(v=>{
+      const b=el('button','',q.mode==='int'?intName(v):chordById(v).label);
+      b.onclick=()=>{ if(train.lock) return; const ok=v===q.v; b.classList.add(ok?'ok':'bad');
+        if(!ok) [...box.children][(q.mode==='int'?TR_INT:TR_CH).indexOf(q.v)].classList.add('ok');
+        trAnswer(ok,(ok?'it is ':'it was ')+(q.mode==='int'?intName(q.v):chordById(q.v).label)); };
+      box.append(b);
+    });
+    trPlay();
+  }
+  renderTrain();
+}
+function trTap(s,f){
+  const q=train.q, t=current(), m=t.notes[s]+f, ok=s===q.s&&pc(m)===q.p; play(m);
+  const cells=new Set(); for(let x=state.capo;x<=+state.train.frets;x++) if(pc(t.notes[q.s]+x)===q.p) cells.add(q.s+':'+x);
+  focus={cells,cur:ok?s+':'+f:null}; selected=ok?{}:{[s]:f}; renderBoard();
+  trAnswer(ok,noteName(q.p)+' is at fret '+[...cells].map(c=>c.split(':')[1]).join(' or ')+' on that string');
+}
+function trAnswer(ok,what){
+  if(!train||train.lock) return; train.lock=true;
+  const x=state.train.stats[trKey(train.q)]??={n:0,miss:0};
+  x.n++; if(ok) x.miss*=0.6; else x.miss++; // a right answer slowly clears a weak spot
+  train.n++; if(ok) train.right++;
+  $('trFeed').textContent=(ok?'Right: ':'Not quite: ')+what+'.';
+  save(); renderTrain();
+  setTimeout(()=>{ if(!train) return; if(train.n>=TR_N) trFinish(); else trQuestion(); },ok?800:2200);
+}
+function trStart(){
+  stopPractice(); stopSong();
+  train={q:null,n:0,right:0,start:Date.now(),lock:false}; audio(); trQuestion();
+}
+function trFinish(){
+  if(!train) return;
+  const r=train, ms=Date.now()-r.start, min=Math.round(ms/60000); train=null; focus=null; selected={};
+  state.train.last=`Last round: ${r.right} of ${r.n} right${min?` in ${min} min (logged)`:''}`;
+  if(min>0) logPractice(min,state.train.mode==='note'?'Note game':'Ear training'); else save();
+  renderBoard(); renderTrain(); if(r.n>=TR_N) [60,64,67,72].forEach((m,i)=>play(m,i*0.12));
+}
+function renderTrain(){
+  const T=state.train;
+  if(train&&($('trPanel').classList.contains('tab-off')||state.view==='simple')) return trFinish(); // its tab was closed
+  $('trMode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===T.mode));
+  $('trNoteOpts').hidden=T.mode!=='note'; $('trEarOpts').hidden=T.mode!=='ear';
+  $('trFrets').value=T.frets; $('trEarSet').value=T.ear;
+  $('trStart').hidden=!!train; $('trRun').hidden=!train; $('trMode').hidden=!!train;
+  if(train) $('trNoteOpts').hidden=$('trEarOpts').hidden=true;
+  $('trAgain').hidden=!train||train.q?.mode==='note';
+  $('trScore').textContent=train?`Question ${Math.min(train.n+1,TR_N)} of ${TR_N} \u00B7 ${train.right} right`:T.last;
+  const pre=T.mode==='note'?'n:':T.ear+':';
+  const weak=Object.entries(T.stats).filter(([k,x])=>k.startsWith(pre)&&x.n>=2&&x.miss/x.n>=0.3)
+    .sort((a,b)=>b[1].miss/b[1].n-a[1].miss/a[1].n).slice(0,5).map(([k])=>trLabel(k));
+  $('trWeak').textContent=weak.length?'Weak spots (asked more often): '+weak.join(', '):'';
+  renderGoal();
+}
+$('trMode').onclick=e=>{const b=e.target.closest('button'); if(!b||train) return; state.train.mode=b.dataset.m; save(); renderTrain()};
+$('trFrets').onchange=e=>{state.train.frets=+e.target.value; save()};
+$('trEarSet').onchange=e=>{state.train.ear=e.target.value; save(); renderTrain()};
+$('trStart').onclick=trStart;
+$('trStop').onclick=trFinish;
+$('trAgain').onclick=trPlay;
+
 // ---- shared: put a shape on the neck without sound ----
 const notesOf=fr=>fr.map((f,s)=>f<0?null:current().notes[s]+f).filter(x=>x!=null);
 function showFrets(fr){selected={}; fr.forEach((f,s)=>{if(f>=0) selected[s]=f}); hit=null; renderBoard(); showShape(fr)}
@@ -2155,18 +2299,35 @@ function finishPractice(complete){
   if(!pr) return;
   clearInterval(pr.timer); stopClock(); pr.lock?.release().catch(()=>{});
   const min=Math.round(pr.done/60000); pr=null; focus=null; renderBoard();
-  if(min>0) state.practiceLog=[...state.practiceLog,{d:dayStr(0),min}].slice(-500);
+  if(min>0) logPractice(min,'Practice session');
   prMsg=complete?`Session done: ${min} min. Nice work. `:min>0?`Stopped after ${min} min (logged). `:'';
   if(complete) [60,64,67,72].forEach((m,i)=>play(m,i*0.12));
   save(); renderPractice();
 }
 function stopPractice(){finishPractice(false)}
+function logPractice(min,what){
+  state.practiceLog=[...state.practiceLog,{d:dayStr(0),min,what,id:Date.now().toString(36)}].slice(-500);
+  save(); pushLibrary();
+}
+const weekStart=()=>dayStr((new Date().getDay()+6)%7); // this week's Monday
+function cleanPractice(p){ // a Practice row from the sheet
+  const min=Number(p.min);
+  return /^\d{4}-\d{2}-\d{2}$/.test(p.d)&&Number.isInteger(min)&&min>=1&&min<=600&&/^[a-z0-9]{1,20}$/i.test(p.id)
+    ?{d:p.d,min,what:String(p.what||'Practice session').slice(0,40),id:p.id}:null;
+}
+function renderGoal(){
+  const g=state.weekGoal, w=practiceStats().thisWeek, done=w>=g;
+  $('prGoal').value=g; $('prGoalBar').style.width=Math.min(100,w/g*100)+'%'; $('prGoalBar').classList.toggle('done',done);
+  $('prGoalTxt').textContent=$('trGoal').textContent=`This week: ${w} of ${g} min${done?' \u2014 goal reached!':''}`;
+}
+$('prGoal').onchange=e=>{const v=Math.round(+e.target.value); if(v>=10&&v<=3000){state.weekGoal=v; save()} renderGoal()};
 const dayStr=i=>{const x=new Date(); x.setDate(x.getDate()-i); return x.toLocaleDateString('en-CA')}; // YYYY-MM-DD, local time
 function practiceStats(log=state.practiceLog){
   const by=new Map(); for(const {d,min} of log) by.set(d,(by.get(d)||0)+min);
   let week=0; for(let i=0;i<7;i++) week+=by.get(dayStr(i))||0;
   let streak=0, i=by.has(dayStr(0))?0:1; while(by.has(dayStr(i))){streak++; i++}
-  return {today:by.get(dayStr(0))||0,week,streak};
+  let thisWeek=0; const mon=weekStart(); for(const [d,m] of by) if(d>=mon&&d<=dayStr(0)) thisWeek+=m;
+  return {today:by.get(dayStr(0))||0,week,streak,thisWeek};
 }
 const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 function renderPrShow(){
@@ -2203,6 +2364,7 @@ function renderPractice(){
   $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM';
   const s=practiceStats();
   $('prStats').textContent=prMsg+`Today ${s.today} min \u00B7 last 7 days ${s.week} min \u00B7 streak ${s.streak} day${s.streak===1?'':'s'}`;
+  renderGoal();
   $('prSetup').hidden=!!pr; $('prRun').hidden=!pr;
   if(!pr) return;
   const info=exInfo(pr.ex), nx=exerciseAt(pr.k+1);
@@ -2253,7 +2415,7 @@ function renderTabs(){
   if(ps.length>1) for(const p of ps){
     const n=p.dataset.tab==='Progression'?songNow().chords.length:0;
     const b=el('button','',p.dataset.tab+(n?` (${n})`:'')); b.setAttribute('role','tab'); b.setAttribute('aria-selected',p===cur);
-    b.onclick=()=>{state.tabs[v]=p.dataset.tab; save(); renderTabs(); drawStrobe(0)};
+    b.onclick=()=>{state.tabs[v]=p.dataset.tab; save(); renderTabs(); drawStrobe(0); renderTrain()};
     bar.append(b);
   }
   const h=el('button','help-btn','?'); h.title='Show help for each panel (key: ?)'; h.setAttribute('aria-label','Help'); h.setAttribute('aria-pressed',!!state.help);
@@ -2274,7 +2436,7 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();
 });
 
-function render(){renderView();renderTabs();renderHeader();renderBoard();renderEditor();renderFinder();renderScales();renderRecent();renderTabSource();renderProg();renderPractice();renderTuner(null);renderTabPlay()}
+function render(){renderView();renderTabs();renderHeader();renderBoard();renderEditor();renderFinder();renderScales();renderRecent();renderTabSource();renderProg();renderPractice();renderTuner(null);renderTabPlay();renderTrain()}
 // ---- Google Sheet sync (only when running as the Apps Script web app) ----
 // The sheet is the master list. Rows the page can't read are kept as they are, never overwritten.
 const isRemote=()=>!!(window.google&&google.script&&google.script.run);
@@ -2328,10 +2490,17 @@ async function pullLibrary(){
     tunings=uniqueByName([...state.custom,...tunings]).filter(keep); scales=uniqueByName([...state.customScales,...scales]).filter(keep);
     songs=uniqueByName([...state.songs,...songs]).filter(keep); tabs=uniqueByName([...state.savedTabs,...tabs]).filter(keep);
   }
+  let logNew=false; // the practice log only ever grows: merge both sides by id
+  if(Array.isArray(lib.practice)){
+    const sheet=lib.practice.map(cleanPractice).filter(Boolean), ids=new Set(sheet.map(p=>p.id));
+    logNew=state.practiceLog.some(p=>!ids.has(p.id));
+    const all=new Map([...sheet,...state.practiceLog].map(p=>[p.id,p]));
+    state.practiceLog=[...all.values()].sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).slice(-500);
+  }
   const playing=songNow().name; stopSong();
   state.custom=tunings; state.customScales=scales; state.songs=songs; state.savedTabs=tabs;
   state.songIdx=Math.max(0,songs.findIndex(s=>s.name===playing)); save(); render();
-  if(state.unsynced||(firstRun&&(tunings.length||scales.length||songs.some(s=>s.chords.length)||tabs.length))) await pushLibrary();
+  if(logNew||state.unsynced||(firstRun&&(tunings.length||scales.length||songs.some(s=>s.chords.length)||tabs.length))) await pushLibrary();
   else setSync('Synced with Google Sheet');
   const bad=[...badRows.tunings,...badRows.scales,...badRows.songs,...badRows.tabs].map(x=>x.name||'(no name)');
   if(bad.length) setSync(`Synced, but couldn\u2019t read: ${bad.join(', ')}. Fix those rows in the sheet.`,true);
@@ -2344,6 +2513,7 @@ function pushLibrary(){
     scales:[...state.customScales.map(s=>({name:s.name,deg:s.deg})),...badRows.scales],
     songs:[...state.songs.map(songRow),...badRows.songs],
     tabs:[...state.savedTabs.map(({name,src,capo,text})=>({name,src,capo,text})),...badRows.tabs],
+    practice:state.practiceLog.map(({d,min,what,id})=>({d,min,what,id})),
   };
   return call('saveLibrary',lib).then(
     ()=>{state.unsynced=false;state.removed=[];save();setSync('Synced with Google Sheet')},
@@ -2415,6 +2585,9 @@ console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'pre
     const sl={name:'T',bpm:90,chords:[{...s.chords[0],sec:'Verse',lyr:'Hello'},{...s.chords[0],name:'G',lyr:'world'}]};
     console.assert(JSON.stringify(cleanSong(songRow(sl)))===JSON.stringify(sl),'sections + lyrics round trip');
     console.assert(lyricSheet(sl)==='[Verse]\nC      G\nHello  world','lyric sheet: '+JSON.stringify(lyricSheet(sl)));
+    console.assert(JSON.stringify(cagedBox('C',0,[40,45,50,55,59,64]))==='[0,3]'&&JSON.stringify(cagedBox('E',0,[40,45,50,55,59,64]))==='[7,10]'
+      &&JSON.stringify(cagedBox('D',0,[40,45,50,55,59,64]))==='[10,13]'&&JSON.stringify(cagedBox('A',9,[40,45,50,55,59,64]))==='[0,2]'&&cagedBox('E',0,[38,45,50,55,57,62])===null,'CAGED boxes');
+    console.assert(cleanPractice({d:'2026-12-13',min:'15',what:'Note game',id:'abc123'})?.min===15&&!cleanPractice({d:'13/12/2026',min:'5',id:'a'})&&!cleanPractice({d:'2026-12-13',min:'0',id:'a'})&&!cleanPractice({d:'2026-12-13',min:'5',id:'<x>'}),'practice rows');
     console.assert(Object.values(DRUMS).every(d=>[d.k,d.s,d.h].every(p=>/^[x-]{8}$/.test(p))),'drum patterns are one bar of eighths');
     console.assert(JSON.stringify(cleanTab({name:'Riff',src:'Drop D',capo:'2',text:'e|-0-|'}))==='{"name":"Riff","src":"Drop D","capo":2,"text":"e|-0-|"}'&&!cleanTab({name:'X',capo:'',text:'  '}),'tab rows');
     console.assert(!cleanSong({name:'T',data:'{'})&&!cleanSong({name:'T',data:'{"bpm":5,"chords":[]}'}),'bad song rows refused');
