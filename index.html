@@ -147,6 +147,12 @@ body.v-simple .vs-hide,body.v-standard .vm-hide,body.v-song .vw-hide,body.v-prac
 .slot .ssec{font-size:12px;padding:2px 4px;max-width:118px}
 .slot.secstart{border-left:3px solid var(--accent)}
 .slot .slyr{width:118px;font-size:12px;padding:3px 6px}
+.sgrid{display:inline-flex;gap:3px}
+.sgrid button{width:34px;padding:2px 0 3px;display:flex;flex-direction:column;align-items:center;font:700 15px ui-monospace,Consolas,monospace;line-height:1.2}
+.sgrid button small{font:400 10px system-ui,sans-serif;color:var(--muted)}
+.sgrid button.D{border-color:var(--accent);color:var(--accent)}
+.sgrid button.U{border-color:var(--dot);color:var(--dot)}
+#pStrumLen[hidden],.sgrid[hidden]{display:none}
 .tiny-row{display:inline-flex;align-items:center;gap:4px}
 .sheet{background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre}
 
@@ -356,7 +362,10 @@ body:not(.help-on) .help{display:none}
     </div>
     <div class="frow">
       <label title="One bar of eighth notes: D down, U up, - rest">Strum <select id="pStrum"></select></label>
-      <input id="pStrumTxt" maxlength="8" spellcheck="false" aria-label="Custom strum pattern, 8 eighth notes" placeholder="D-DU-UDU" style="width:110px;font-family:ui-monospace,Consolas,monospace">
+      <span class="sgrid" id="pStrumGrid" role="group" aria-label="Your strum pattern: tap a box to change it"></span>
+      <span class="seg" role="group" aria-label="How many boxes" id="pStrumLen" title="8 boxes = a 4/4 bar of eighths; 6 boxes = 6/8 or 3/4"><button data-n="6">6</button><button data-n="8">8</button></span>
+      <button id="pStrumSave" title="Keep this pattern in the Strum list">Save pattern</button>
+      <button id="pStrumDel" title="Take this pattern out of the Strum list">Remove pattern</button>
       <span class="sub" id="pStrumHint"></span>
       <label title="A drum loop under the chords">Drums <select id="pDrums"></select></label>
     </div>
@@ -532,7 +541,7 @@ state.progAuto??=true;
 state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,bpm:80,...state.practice};
 state.practiceLog??=[];
 state.practiceLog.forEach(p=>{p.id??=Math.random().toString(36).slice(2,10); p.what??='Practice session'}); // ids let two devices merge their logs
-state.weekGoal??=60; state.train={mode:'note',frets:12,ear:'int',stats:{},last:'',...state.train};
+state.weekGoal??=60; state.myStrums=(state.myStrums||[]).filter(p=>/^([DU-]{6}|[DU-]{8})$/.test(p)); state.train={mode:'note',frets:12,ear:'int',stats:{},last:'',...state.train};
 const save=()=>localStorage.setItem(LS,JSON.stringify(state));
 
 let selected={};   // string index -> fret
@@ -2010,7 +2019,7 @@ function renderProg(){
 // Strum patterns: one bar of 8 eighth notes. '' = one strum when the chord changes.
 const STRUMS=[['','Once per chord'],['D-D-D-D-','Quarter downs'],['D-DU-UDU','Folk / pop'],['DUDUDUDU','Straight eighths'],
   ['D-DUD-DU','Rock'],['D--U-UDU','Ballad'],['-U-U-U-U','Reggae offbeat'],['D-UD-UD-','Waltz-ish (3+3+2)']];
-const strumOk=x=>/^[DU-]{8}$/.test(x);
+const strumOk=x=>/^([DU-]{6}|[DU-]{8})$/.test(x); // 8 eighths (4/4) or 6 (6/8, 3/4)
 // One bar of eighth notes per drum: k kick, s snare, h hi-hat (x = hit).
 const DRUMS={
   rock:{name:'Rock',k:'x---x---',s:'--x---x-',h:'xxxxxxxx'},
@@ -2041,21 +2050,40 @@ function drum(kind,t,v=1){
   n.connect(fl).connect(g); n.start(t); n.stop(t+0.3);
 }
 function renderStrum(){
-  const song=songNow(), sel=$('pStrum');
-  if(!sel.options.length){STRUMS.forEach(([p,n])=>sel.append(new Option(p?`${n}  ${p}`:n,p))); sel.append(new Option('Custom...','custom'));}
-  const st=song.strum||'', preset=STRUMS.some(([p])=>p===st);
-  sel.value=preset&&!song.customStrum?st:'custom';
-  $('pStrumTxt').hidden=sel.value!=='custom'; if(document.activeElement!==$('pStrumTxt')) $('pStrumTxt').value=st;
-  $('pStrumHint').textContent=sel.value==='custom'?'8 eighth notes: D down, U up, - rest':'';
+  const song=songNow(), sel=$('pStrum'), mine=state.myStrums;
+  sel.innerHTML=''; STRUMS.forEach(([p,n])=>sel.append(new Option(p?`${n}  ${p}`:n,p)));
+  if(mine.length){const g=document.createElement('optgroup'); g.label='My patterns'; mine.forEach(p=>g.append(new Option(p,p))); sel.append(g);}
+  sel.append(new Option('Custom...','custom'));
+  const st=song.strum||'', known=STRUMS.some(([p])=>p===st)||mine.includes(st);
+  sel.value=known&&!song.customStrum?st:'custom';
+  const custom=sel.value==='custom', grid=$('pStrumGrid');
+  grid.hidden=$('pStrumLen').hidden=$('pStrumSave').hidden=!custom; grid.innerHTML='';
+  $('pStrumDel').hidden=!mine.includes(sel.value);
+  if(custom){
+    const count=st.length===6?['1','&','2','&','3','&']:['1','&','2','&','3','&','4','&'];
+    [...st].forEach((x,i)=>{
+      const b=el('button',x==='-'?'':x,x); b.append(el('small','',count[i]));
+      b.setAttribute('aria-label',`${count[i]==='&'?'and':'beat '+count[i]}: ${x==='D'?'down':x==='U'?'up':'rest'}`);
+      b.onclick=()=>{const p=[...songNow().strum]; p[i]={D:'U',U:'-','-':'D'}[p[i]]; songNow().strum=p.join(''); songChanged()};
+      grid.append(b);
+    });
+    $('pStrumLen').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===st.length));
+    $('pStrumSave').disabled=mine.includes(st)||STRUMS.some(([p])=>p===st);
+  }
+  $('pStrumHint').textContent=custom?'Tap a box: D down, U up, - rest':'';
   const ds=$('pDrums'); if(!ds.options.length){ds.append(new Option('Off','')); for(const [k,d] of Object.entries(DRUMS)) ds.append(new Option(d.name,k));}
   ds.value=drumOk(song.drums)?song.drums:'';
 }
 $('pStrum').onchange=e=>{const s=songNow(); if(e.target.value==='custom'){s.customStrum=true; s.strum=s.strum||'D-DU-UDU';} else {delete s.customStrum; s.strum=e.target.value;} songChanged();};
+$('pStrumLen').onclick=e=>{const b=e.target.closest('button'); if(!b) return; const s=songNow(), n=+b.dataset.n;
+  s.strum=n===6?s.strum.slice(0,6):s.strum.padEnd(8,'-'); songChanged()};
+$('pStrumSave').onclick=()=>{const s=songNow(); state.myStrums=[...state.myStrums.filter(p=>p!==s.strum),s.strum].slice(-16); delete s.customStrum; songChanged()};
+$('pStrumDel').onclick=()=>{const p=songNow().strum; state.myStrums=state.myStrums.filter(x=>x!==p); songNow().customStrum=true; songChanged()};
 $('pTrDown').onclick=()=>transposeSong(-1);
 $('pTrUp').onclick=()=>transposeSong(1);
 $('pCopy').onclick=()=>navigator.clipboard.writeText($('pSheetTxt').textContent).then(()=>$('pCopyMsg').textContent='Copied',()=>$('pCopyMsg').textContent='Select the text and copy it');
 $('pDrums').onchange=e=>{const s=songNow(); if(e.target.value) s.drums=e.target.value; else delete s.drums; songChanged();};
-$('pStrumTxt').onchange=e=>{const v=e.target.value.toUpperCase().replace(/[^DU-]/g,'-').padEnd(8,'-').slice(0,8); const s=songNow(); s.strum=v; s.customStrum=true; songChanged();};
+
 function stopSong(){if(!prog) return; prog=null; stopClock(); renderProg()}
 function playSong(){
   if(prog) return stopSong();
@@ -2077,10 +2105,10 @@ function playSong(){
       atTime(t,()=>{ if(!prog) return; prog.i=k; if(fr) showFrets(fr);
         document.querySelectorAll('#pSlots .slot').forEach((s,j)=>s.classList.toggle('playing',j===k)); });
     }
-    const hit=pat?pat[g%8]:(b===0?'D':'-');
+    const L=pat?pat.length:8, hit=pat?pat[g%L]:(b===0?'D':'-');
     if(fr&&hit!=='-'){ring.forEach(stop=>stop&&stop(t)); ring=strumDir(notesOf(fr),t,hit==='U',hit==='D'&&g%2?0.85:1);}
     const dp=DRUMS[song.drums];
-    if(dp&&Object.hasOwn(DRUMS,song.drums)) for(const k of 'ksh') if(dp[k][g%8]==='x') drum(k,t,k==='h'&&g%2?0.6:1);
+    if(dp&&Object.hasOwn(DRUMS,song.drums)) for(const k of 'ksh') if(dp[k][g%L]==='x') drum(k,t,k==='h'&&g%2?0.6:1);
     if(state.progClick!==false&&b%2===0) click(t,b===0);
     g++; if(++b>=c.beats*2){b=0; i++;}
   });
@@ -2588,6 +2616,7 @@ console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'pre
     console.assert(JSON.stringify(cagedBox('C',0,[40,45,50,55,59,64]))==='[0,3]'&&JSON.stringify(cagedBox('E',0,[40,45,50,55,59,64]))==='[7,10]'
       &&JSON.stringify(cagedBox('D',0,[40,45,50,55,59,64]))==='[10,13]'&&JSON.stringify(cagedBox('A',9,[40,45,50,55,59,64]))==='[0,2]'&&cagedBox('E',0,[38,45,50,55,57,62])===null,'CAGED boxes');
     console.assert(cleanPractice({d:'2026-12-13',min:'15',what:'Note game',id:'abc123'})?.min===15&&!cleanPractice({d:'13/12/2026',min:'5',id:'a'})&&!cleanPractice({d:'2026-12-13',min:'0',id:'a'})&&!cleanPractice({d:'2026-12-13',min:'5',id:'<x>'}),'practice rows');
+    console.assert(strumOk('D-DU-U')&&strumOk('D-DU-UDU')&&!strumOk('D-DU-UD')&&!strumOk('DXDUDUDU'),'strum patterns of 6 or 8');
     console.assert(Object.values(DRUMS).every(d=>[d.k,d.s,d.h].every(p=>/^[x-]{8}$/.test(p))),'drum patterns are one bar of eighths');
     console.assert(JSON.stringify(cleanTab({name:'Riff',src:'Drop D',capo:'2',text:'e|-0-|'}))==='{"name":"Riff","src":"Drop D","capo":2,"text":"e|-0-|"}'&&!cleanTab({name:'X',capo:'',text:'  '}),'tab rows');
     console.assert(!cleanSong({name:'T',data:'{'})&&!cleanSong({name:'T',data:'{"bpm":5,"chords":[]}'}),'bad song rows refused');
