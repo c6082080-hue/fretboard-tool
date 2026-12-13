@@ -1623,7 +1623,7 @@ function detectPitch(buf,sr){
 }
 let tuner=null;
 const centsOff=(hz,m)=>1200*Math.log2(hz/freq(m));
-const TUNER_URL='https://c6082080-hue.github.io/fretboard-tool/';
+const TUNER_URL='https:\/\/c6082080-hue.github.io/fretboard-tool/'; // escaped: Apps Script strips everything after a bare double slash
 // the Apps Script copy can't use the mic, so it links here with its tuning, e.g. #tuner=40.45.50.55.59.64
 function parseTunerHash(h){
   const m=/^#tuner(?:=([0-9.]+))?$/.exec(h||''); if(!m) return null; if(!m[1]) return [];
