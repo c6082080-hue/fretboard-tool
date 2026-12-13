@@ -1612,7 +1612,7 @@ $('tTo').onchange=e=>setTP('to',Math.max(state.tabPlay.from,Math.round(+e.target
 // Returns the frequency of a periodic sound in buf, or null for silence or noise.
 function detectPitch(buf,sr){
   let rms=0; for(let i=0;i<buf.length;i++) rms+=buf[i]*buf[i];
-  if(Math.sqrt(rms/buf.length)<0.01) return null;
+  if(Math.sqrt(rms/buf.length)<0.002) return null; // laptop mics with auto-gain off are quiet
   const minLag=Math.floor(sr/1500), maxLag=Math.min(Math.floor(sr/28),(buf.length>>1)-2), n=buf.length-maxLag-1, c=new Float32Array(maxLag+2);
   for(let lag=minLag;lag<=maxLag+1;lag++){
     let s=0,e1=0,e2=0;
@@ -1665,6 +1665,9 @@ async function startTuner(){
     const buf=new Float32Array(an.fftSize), tu={stream,hist:[]};
     tu.timer=setInterval(()=>{
       an.getFloatTimeDomainData(buf); const hz=detectPitch(buf,ctx.sampleRate);
+      let pk=0; for(let i=0;i<buf.length;i++) pk=Math.max(pk,Math.abs(buf[i]));
+      $('tuMsg').textContent=pk<0.001?'Hearing nothing: check which mic the browser uses (icon left of the address bar).'
+        :'Mic level: '+Math.min(100,Math.round(pk*100))+'%'+(hz?'':' (play one string and let it ring)');
       if(hz){tu.hist=[...tu.hist.slice(-2),hz]; renderTuner([...tu.hist].sort((a,b)=>a-b)[tu.hist.length>>1]);} // median of 3 steadies the needle
     },90);
     tuner=tu; $('tuMsg').textContent='Listening: play one string.'; renderTuner(null);
@@ -2258,6 +2261,7 @@ console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'pre
       console.assert(Math.abs(1200*Math.log2(saw/hz))<3&&Math.abs(1200*Math.log2(sine/hz))<3,'tuner pitch '+hz+' -> '+saw+' / '+sine);
     }
     console.assert(detectPitch(new Float32Array(4096),sr)===null,'tuner: silence gives no pitch');
+    const quiet=detectPitch(wave(82.41,p=>0.006*Math.sin(2*Math.PI*p)),sr); console.assert(quiet&&Math.abs(1200*Math.log2(quiet/82.41))<3,'tuner hears a quiet low E');
   }
   { // tab timing: the usual gap is an eighth, bar lines take no time
     const r=convertTabText('e|-0--0--0-|-3------|\nB|----------|---------|\nG|----------|---------|\nD|----------|---------|\nA|----------|---------|\nE|----------|---------|',PRESETS[0].notes,0,PRESETS[0].notes,0);
