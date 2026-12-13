@@ -144,6 +144,11 @@ body.v-simple .vs-hide,body.v-standard .vm-hide,body.v-song .vw-hide,body.v-prac
 .slot .sname{font-weight:700;min-height:30px}
 .slot .tiny{display:flex;gap:3px;align-items:center}
 .slot .tiny button{min-height:28px;padding:2px 7px;font-size:12px}
+.slot .ssec{font-size:12px;padding:2px 4px;max-width:118px}
+.slot.secstart{border-left:3px solid var(--accent)}
+.slot .slyr{width:118px;font-size:12px;padding:3px 6px}
+.tiny-row{display:inline-flex;align-items:center;gap:4px}
+.sheet{background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre}
 
 /* practice */
 .prnow{display:grid;gap:4px}
@@ -317,7 +322,7 @@ body:not(.help-on) .help{display:none}
   </section>
 
   <section class="panel finder vs-hide vm-hide vp-hide" aria-label="Progression" data-tab="Progression">
-    <p class="help">Build a song from chords. Put a chord on the neck (tap frets, a chord card or a Key chord), then + Add chord. Change beats with - and +, reorder with the arrows. Play loops the song, with an optional click.</p>
+    <p class="help">Build a song from chords. Put a chord on the neck (tap frets, a chord card or a Key chord), then + Add chord. Change beats with - and +, reorder with the arrows, and try other shapes of a chord with the voicing arrows. Mark where a Verse or Chorus starts and type the words sung over each chord; the lyric sheet below lays them out. Transpose moves the whole song up or down. Play loops the song, with an optional click.</p>
     <div class="frow">
       <label>Song <select id="pSong" aria-label="Song"></select></label>
       <input id="pName" maxlength="40" aria-label="Song name" style="width:160px">
@@ -326,10 +331,15 @@ body:not(.help-on) .help{display:none}
     <div class="frow">
       <button class="primary" id="pAdd">+ Add chord on neck</button>
       <button id="pClear">Clear chords</button>
+      <span class="tiny-row" role="group" aria-label="Transpose the song">Transpose <button id="pTrDown" title="Down a semitone">-1</button><button id="pTrUp" title="Up a semitone">+1</button></span>
       <label><input type="checkbox" id="pAuto"> Key-panel taps add chords</label>
     </div>
     <div class="prog" id="pSlots"></div>
     <div class="sub" id="pHint"></div>
+    <details id="pSheet"><summary>Lyric sheet (chords over words)</summary>
+      <div class="frow"><button id="pCopy">Copy</button><span class="sub" id="pCopyMsg"></span></div>
+      <pre class="sheet" id="pSheetTxt"></pre>
+    </details>
     <div class="frow">
       <button id="pPlay">&#x25B6; Play</button>
       <label>Tempo <input type="number" id="pBpm" min="30" max="240" style="width:70px"> BPM</label>
@@ -1764,6 +1774,51 @@ function slotFrets(c){
   if(c.tun===t.notes.join(' ')&&c.capo===state.capo) return c.frets;
   const b=identify(c.ms)[0], v=b&&nearestShape(b.root,b.chord); return v?v.frets:null;
 }
+const SECTIONS=['Intro','Verse','Pre-chorus','Chorus','Bridge','Solo','Outro'];
+// The chord a slot holds: from its name when it parses, else worked out from its notes.
+function slotChord(c){
+  const p=parseChord(c.name); if(p) return {root:p.root,chord:p.chord,bass:p.bass??pc(Math.min(...c.ms))};
+  const b=identify(c.ms)[0]; return b&&{root:b.root,chord:b.chord,bass:pc(Math.min(...c.ms))};
+}
+// Step through the other shapes of a slot's chord (same order as the chord finder).
+function cycleVoicing(c,dir){
+  const k=slotChord(c), fr=slotFrets(c); if(!k||!fr) return;
+  const list=shapesFor(k.root,k.chord); if(!list.length) return;
+  const i=list.findIndex(v=>String(v.frets)===String(fr));
+  const v=list[((i<0?(dir>0?-1:0):i)+dir+list.length)%list.length];
+  const nb=pc(Math.min(...notesOf(v.frets))), root=c.name.match(/^[A-G][b#]?/)?.[0]||noteName(k.root);
+  c.name=root+k.chord.sym+(nb!==k.root?'/'+noteName(nb):''); // keep the root's spelling, follow the new bass
+  Object.assign(c,{tun:current().notes.join(' '),capo:state.capo,frets:v.frets,ms:notesOf(v.frets)});
+  applyShape(v.frets,false); songChanged();
+}
+// Move every chord by k semitones, keeping each shape near where it was and any slash bass.
+function transposeSong(k){
+  const song=songNow(), first=song.chords.map(slotChord).find(Boolean); if(!first) return;
+  const T=pc(first.root+k), deg=tonesOf(first.chord,0).all, minor=deg.has(3)&&!deg.has(4), fl=state.flats;
+  state.flats=prefersFlats(minor?pc(T+3):T,SCALES[0]);
+  let prev=null;
+  for(const c of song.chords){
+    const x=slotChord(c); if(!x) continue;
+    const r=pc(x.root+k), bass=pc(x.bass+k), list=shapesFor(r,x.chord);
+    const want=list.filter(v=>pc(v.bass)===bass), pool=want.length?want:list; if(!pool.length) continue;
+    const ref=slotFrets(c)||prev, v=ref?pool.reduce((a,b)=>shapeDist(ref,b.frets)<shapeDist(ref,a.frets)?b:a):pool[0];
+    c.name=chordName(r,x.chord,want.length?bass:null);
+    Object.assign(c,{tun:current().notes.join(' '),capo:state.capo,frets:v.frets,ms:notesOf(v.frets)}); prev=v.frets;
+  }
+  state.flats=fl; songChanged();
+}
+// Chords over words, a new block at each section; long lines wrap.
+function lyricSheet(song){
+  const out=[]; let ch='', ly='';
+  const flush=()=>{ if(ch.trim()){out.push(ch.trimEnd()); if(ly.trim()) out.push(ly.trimEnd());} ch=ly=''; };
+  for(const c of song.chords){
+    if(c.sec){ flush(); if(out.length) out.push(''); out.push('['+c.sec+']'); }
+    const w=Math.max(c.name.length,(c.lyr||'').length)+2;
+    ch+=c.name.padEnd(w); ly+=(c.lyr||'').padEnd(w);
+    if(ch.length>56) flush();
+  }
+  flush(); return out.join('\n');
+}
 function addToSong(){
   const ms=selectedNotes(), best=!draft&&ms.length>1&&identify(ms)[0];
   if(!best) return $('pHint').textContent='Fret a chord on the neck first.';
@@ -1778,9 +1833,16 @@ function renderProg(){
   $('pLoop').checked=!!state.progLoop; $('pClick').checked=state.progClick!==false;
   $('pPlay').textContent=prog?'\u25A0 Stop':'\u25B6 Play'; $('pPlay').disabled=!prog&&!song.chords.length;
   const box=$('pSlots'); box.innerHTML=''; renderTabs(); renderStrum(); renderIdeas();
+  $('pSheetTxt').textContent=lyricSheet(song)||'Add chords (and words) to see the sheet.';
+  $('pTrDown').disabled=$('pTrUp').disabled=!song.chords.length;
   if(!song.chords.length) box.append(el('span','hint','Fret a chord and press \u201C+ Add chord on neck\u201D, or tap chords in the Key panel.'));
   song.chords.forEach((c,i)=>{
-    const slot=el('div','slot'+(prog&&prog.i===i?' playing':'')), fr=slotFrets(c);
+    const slot=el('div','slot'+(prog&&prog.i===i?' playing':'')+(c.sec?' secstart':'')), fr=slotFrets(c);
+    const sec=el('select','ssec'); sec.setAttribute('aria-label','Section starting here ('+c.name+')');
+    ['',...SECTIONS].forEach(x=>sec.append(new Option(x||'+ section',x)));
+    if(c.sec&&!SECTIONS.includes(c.sec)) sec.append(new Option(c.sec,c.sec));
+    sec.value=c.sec||''; sec.onchange=()=>{if(sec.value) c.sec=sec.value; else delete c.sec; songChanged()};
+    slot.append(sec);
     const name=el('button','sname',c.name); name.title='Show on the neck'; name.disabled=!fr;
     name.onclick=()=>applyShape(fr,false);
     slot.append(name);
@@ -1794,7 +1856,11 @@ function renderProg(){
     move.append(btn('\u25C0','Move earlier',()=>{song.chords.splice(i-1,0,...song.chords.splice(i,1));songChanged()},i===0),
       btn('\u25B6','Move later',()=>{song.chords.splice(i+1,0,...song.chords.splice(i,1));songChanged()},i===song.chords.length-1),
       btn('\u2715','Remove',()=>{song.chords.splice(i,1);songChanged()}));
-    slot.append(beats,move); box.append(slot);
+    const voi=el('div','tiny');
+    voi.append(btn('\u25BC','Previous voicing',()=>cycleVoicing(c,-1),!fr),el('span','sub','voicing'),btn('\u25B2','Next voicing',()=>cycleVoicing(c,1),!fr));
+    const lyr=el('input','slyr'); lyr.maxLength=120; lyr.placeholder='lyrics'; lyr.value=c.lyr||''; lyr.setAttribute('aria-label','Words over '+c.name);
+    lyr.onchange=()=>{const v=lyr.value.trim(); if(v) c.lyr=v; else delete c.lyr; songChanged()};
+    slot.append(voi,beats,move,lyr); box.append(slot);
   });
 }
 // Strum patterns: one bar of 8 eighth notes. '' = one strum when the chord changes.
@@ -1841,6 +1907,9 @@ function renderStrum(){
   ds.value=drumOk(song.drums)?song.drums:'';
 }
 $('pStrum').onchange=e=>{const s=songNow(); if(e.target.value==='custom'){s.customStrum=true; s.strum=s.strum||'D-DU-UDU';} else {delete s.customStrum; s.strum=e.target.value;} songChanged();};
+$('pTrDown').onclick=()=>transposeSong(-1);
+$('pTrUp').onclick=()=>transposeSong(1);
+$('pCopy').onclick=()=>navigator.clipboard.writeText($('pSheetTxt').textContent).then(()=>$('pCopyMsg').textContent='Copied',()=>$('pCopyMsg').textContent='Select the text and copy it');
 $('pDrums').onchange=e=>{const s=songNow(); if(e.target.value) s.drums=e.target.value; else delete s.drums; songChanged();};
 $('pStrumTxt').onchange=e=>{const v=e.target.value.toUpperCase().replace(/[^DU-]/g,'-').padEnd(8,'-').slice(0,8); const s=songNow(); s.strum=v; s.customStrum=true; songChanged();};
 function stopSong(){if(!prog) return; prog=null; stopClock(); renderProg()}
@@ -2233,7 +2302,7 @@ function cleanSong(s){ // a Songs row: name + JSON written by this page
   const ok=s.name&&s.name.length<=40&&d&&int(d.bpm,30,240)&&Array.isArray(d.chords)&&d.chords.every(c=>c&&typeof c.name==='string'
     &&typeof c.tun==='string'&&int(c.capo,0,12)&&Array.isArray(c.frets)&&c.frets.every(f=>int(f,-1,FRETS))
     &&Array.isArray(c.ms)&&c.ms.length&&c.ms.every(m=>int(m,MIN_MIDI,MAX_MIDI+FRETS))&&int(c.beats,1,16));
-  return ok?{name:s.name,bpm:d.bpm,...(typeof d.strum==='string'&&strumOk(d.strum)?{strum:d.strum}:{}),...(drumOk(d.drums)?{drums:d.drums}:{}),chords:d.chords.map(({name,tun,capo,frets,ms,beats})=>({name,tun,capo,frets,ms,beats}))}:null;
+  return ok?{name:s.name,bpm:d.bpm,...(typeof d.strum==='string'&&strumOk(d.strum)?{strum:d.strum}:{}),...(drumOk(d.drums)?{drums:d.drums}:{}),chords:d.chords.map(({name,tun,capo,frets,ms,beats,sec,lyr})=>({name,tun,capo,frets,ms,beats,...(typeof sec==='string'&&sec&&sec.length<=24?{sec}:{}),...(typeof lyr==='string'&&lyr&&lyr.length<=120?{lyr}:{})}))}:null;
 }
 function cleanTab(t){ // a Tabs row: name, tuning it's written for, capo, tab text
   const capo=Number(t.capo||0), text=String(t.text||'');
@@ -2343,6 +2412,9 @@ console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'pre
     console.assert(JSON.stringify(cleanSong(songRow(s)))===JSON.stringify(s),'song round trip');
     const sd={name:'T',bpm:100,strum:'D-DU-UDU',drums:'rock',chords:s.chords};
     console.assert(JSON.stringify(cleanSong(songRow(sd)))===JSON.stringify(sd)&&!('drums' in cleanSong({name:'T',data:'{"bpm":90,"drums":"toString","chords":[]}'})),'song drums round trip, unknown drums dropped');
+    const sl={name:'T',bpm:90,chords:[{...s.chords[0],sec:'Verse',lyr:'Hello'},{...s.chords[0],name:'G',lyr:'world'}]};
+    console.assert(JSON.stringify(cleanSong(songRow(sl)))===JSON.stringify(sl),'sections + lyrics round trip');
+    console.assert(lyricSheet(sl)==='[Verse]\nC      G\nHello  world','lyric sheet: '+JSON.stringify(lyricSheet(sl)));
     console.assert(Object.values(DRUMS).every(d=>[d.k,d.s,d.h].every(p=>/^[x-]{8}$/.test(p))),'drum patterns are one bar of eighths');
     console.assert(JSON.stringify(cleanTab({name:'Riff',src:'Drop D',capo:'2',text:'e|-0-|'}))==='{"name":"Riff","src":"Drop D","capo":2,"text":"e|-0-|"}'&&!cleanTab({name:'X',capo:'',text:'  '}),'tab rows');
     console.assert(!cleanSong({name:'T',data:'{'})&&!cleanSong({name:'T',data:'{"bpm":5,"chords":[]}'}),'bad song rows refused');
