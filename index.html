@@ -2312,6 +2312,10 @@ const shapeOf=fr=>{const f=fr.filter(x=>x>state.capo); return {frets:fr,low:f.le
 function prBeat(beat,t){
   const P=state.practice, ex=pr.ex;
   if(P.met) click(t,beat%4===0);
+  if(ex.kind==='scale'&&!pr.pv&&pr.sp.path.length&&pr.step>=pr.sp.path.length){ // new hand position: listen to it first too
+    nextPass(); if(P.preview) pr.pv=pr.pvN=Math.ceil(pr.sp.up.length/2);
+    const sp=pr.sp; atTime(t,()=>{ if(pr&&pr.sp===sp){ renderBoard(); showShape([sp.start,Math.min(FRETS,sp.start+4)]); renderPractice(); } });
+  }
   if(pr.pv>0){ // listen first: the scale run up in eighths, or each chord strummed for 2 beats
     const k=pr.pvN-pr.pv--, fc=focus;
     if(ex.kind==='scale') for(const h of [0,1]){
@@ -2324,7 +2328,6 @@ function prBeat(beat,t){
     return;
   }
   if(ex.kind==='scale'&&pr.sp.path.length){
-    if(pr.step>=pr.sp.path.length) nextPass();
     const i=pr.step++, n=pr.sp.path[i], fc=focus;
     if(P.along) play(n.m,Math.max(0,t-ctx.currentTime));
     atTime(t,()=>{ if(!pr||focus!==fc) return; fc.cur=n.s+':'+n.f; pr.cur=i; renderBoard(); if(i===0) showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); });
