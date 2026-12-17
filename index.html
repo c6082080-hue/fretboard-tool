@@ -249,6 +249,7 @@ body:not(.help-on) .help{display:none}
   <button id="labels" class="vs-hide">Dots: note names</button>
   <button id="sound" title="Piano or guitar sound">Sound: piano</button>
   <label title="Volume">Vol <input type="range" id="vol" min="0" max="2" step="0.05" aria-label="Volume"></label>
+  <label title="Metronome click volume">Click <input type="range" id="clickVol" min="0" max="2" step="0.05" aria-label="Metronome click volume"></label>
   <label><input type="checkbox" id="show"> Show all notes</label>
   <label><input type="checkbox" id="lefty"> Left-handed</label>
   <span class="sync" id="sync" role="status"></span>
@@ -300,6 +301,7 @@ body:not(.help-on) .help{display:none}
         <label title="The app plays the notes or chords with you"><input type="checkbox" id="prAlong"> Play along</label>
         <label title="Before each exercise, the app plays it once while the neck shows it; the exercise timer waits"><input type="checkbox" id="prPreview"> Listen first</label>
         <label>Tempo <input type="number" id="prBpm" min="30" max="240" style="width:70px"> BPM</label>
+        <label title="Beats in a bar. In /8 times each click is an eighth note">Time <select id="prTime"></select></label>
         <button class="primary" id="prStart">&#x25B6; Start practice</button>
       </div>
       <div class="err" id="prErr" role="alert"></div>
@@ -312,7 +314,7 @@ body:not(.help-on) .help{display:none}
       <div class="frow"><span class="sub">Exercise</span><div class="bar"><div id="prSegBar"></div></div><span id="prSegLeft"></span></div>
       <div class="frow"><span class="sub">Session</span><div class="bar all"><div id="prAllBar"></div></div><span id="prAllLeft"></span></div>
       <div class="frow">
-        <span id="prBeats" aria-hidden="true"><span class="beat"></span> <span class="beat"></span> <span class="beat"></span> <span class="beat"></span></span>
+        <span id="prBeats" aria-hidden="true"></span>
         <label><input type="checkbox" id="prMet2"> Metronome</label>
         <label><input type="checkbox" id="prAlong2"> Play along</label>
         <span class="stepper"><button id="prSlower" aria-label="Slower">-</button><span id="prBpmShow"></span><button id="prFaster" aria-label="Faster">+</button></span>
@@ -360,6 +362,7 @@ body:not(.help-on) .help{display:none}
       <button id="pPlay">&#x25B6; Play</button>
       <label>Tempo <input type="number" id="pBpm" min="30" max="240" style="width:70px"> BPM</label>
       <label><input type="checkbox" id="pLoop"> Loop</label>
+      <label title="Beats in a bar. Sets the click accents, the strum and drum loop length, and new chords' length">Time <select id="pTime"></select></label>
       <label><input type="checkbox" id="pClick"> Click</label>
     </div>
     <div class="frow">
@@ -534,13 +537,18 @@ state.recent??=[];
 state.key={root:0,scale:'Major (Ionian)',sevenths:false,...state.key};
 state.tab={src:'Standard',capo:0,text:'',...state.tab};
 state.savedTabs??=[];
-state.neck={notes:'all',from:0,to:FRETS,...state.neck}; state.favs??=[]; state.sound??='piano'; state.vol??=1; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
+state.neck={notes:'all',from:0,to:FRETS,...state.neck}; state.favs??=[]; state.sound??='piano'; state.vol??=1; state.clickVol??=1; state.tabPlay={bpm:80,loop:false,from:1,to:4,...state.tabPlay}; state.tabs??={}; // favourite shapes; the open panel tab per view // {name, src (tuning it's written for), capo, text}
 state.view??='full';
 state.smooth??=true;
 state.songs??=[{name:'My song',bpm:90,chords:[]}];
 state.songIdx??=0;
 state.progAuto??=true;
-state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,preview:true,bpm:80,...state.practice};
+// Time signatures: one character per counted beat; A = bar start, a = secondary accent. /8 counts eighths.
+const TIMES={'2/4':'A.','3/4':'A..','4/4':'A...','5/4':'A..a.','6/8':'A..a..','7/8':'A.a.a..','9/8':'A..a..a..','12/8':'A..a..a..a..'};
+const SONG_TIMES=['2/4','3/4','4/4','5/4','6/8','12/8']; // song chord beats are whole quarter notes, so no 7/8 or 9/8
+const accentAt=(sig,i)=>{const p=TIMES[sig]||TIMES['4/4'], c=p[i%p.length]; return c==='A'?2:c==='a'?1:0};
+const barBeats=sig=>sig&&sig.endsWith('/8')?TIMES[sig].length/2:(TIMES[sig]||TIMES['4/4']).length; // a bar in quarter notes
+state.practice={len:20,seg:2,roots:'fifths',scale:true,chord:true,changes:true,scalePool:'Major modes',progPool:'Pop',met:true,along:true,preview:true,bpm:80,time:'4/4',...state.practice}; if(!TIMES[state.practice.time]) state.practice.time='4/4';
 state.practiceLog??=[];
 state.practiceLog.forEach(p=>{p.id??=Math.random().toString(36).slice(2,10); p.what??='Practice session'}); // ids let two devices merge their logs
 state.weekGoal??=60; state.myStrums=(state.myStrums||[]).filter(p=>/^([DU-]{6}|[DU-]{8})$/.test(p)); state.train={mode:'note',frets:12,ear:'int',stats:{},last:'',...state.train};
@@ -769,10 +777,10 @@ function pluck(m,delay=0,vol=1){
   return at=>{if(at>t) g.gain.setTargetAtTime(0,at,0.02);};
 }
 // Metronome click at an exact audio time; the first beat of a bar is higher.
-function click(t,accent){
-  audio(); const o=ctx.createOscillator(), g=ctx.createGain();
-  o.frequency.value=accent?1600:1000;
-  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(accent?0.6:0.35,t+0.002);
+function click(t,level){
+  audio(); if(!(state.clickVol>0)) return; const o=ctx.createOscillator(), g=ctx.createGain();
+  o.frequency.value=[1000,1300,1600][level];
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime([0.35,0.48,0.6][level]*state.clickVol,t+0.002);
   g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
   o.connect(g).connect(master); o.start(t); o.stop(t+0.06);
 }
@@ -973,6 +981,9 @@ $('acc').onclick=()=>{state.flats=!state.flats;save();render()};
 $('vol').value=state.vol;
 $('vol').oninput=e=>{state.vol=+e.target.value; if(vol) vol.gain.setTargetAtTime(state.vol,ctx.currentTime,0.02); save()};
 $('vol').onchange=()=>play(64);
+$('clickVol').value=state.clickVol;
+$('clickVol').oninput=e=>{state.clickVol=+e.target.value; save()};
+$('clickVol').onchange=()=>{audio(); click(ctx.currentTime+0.05,2)};
 $('sound').onclick=()=>{state.sound=state.sound==='guitar'?'piano':'guitar'; save(); renderHeader(); [52,56,59,64].forEach((m,i)=>play(m,i*0.05))};
 $('labels').onclick=()=>{state.labels={names:'intervals',intervals:'fingers'}[state.labels]||'names';save();render()};
 $('show').onchange=e=>{state.showNotes=e.target.checked;save();render()};
@@ -1994,7 +2005,7 @@ function lyricSheet(song){
 function addToSong(){
   const ms=selectedNotes(), best=!draft&&ms.length>1&&identify(ms)[0];
   if(!best) return $('pHint').textContent='Fret a chord on the neck first.';
-  songNow().chords.push({name:best.name,tun:current().notes.join(' '),capo:state.capo,frets:heldFrets(),ms,beats:4});
+  songNow().chords.push({name:best.name,tun:current().notes.join(' '),capo:state.capo,frets:heldFrets(),ms,beats:barBeats(songNow().time)});
   $('pHint').textContent=''; songChanged();
 }
 function renderProg(){
@@ -2002,7 +2013,7 @@ function renderProg(){
   const song=songNow(), t=current(), sel=$('pSong'); sel.innerHTML='';
   state.songs.forEach((s,i)=>sel.append(new Option(s.name,i))); sel.value=state.songIdx;
   if(document.activeElement!==$('pName')) $('pName').value=song.name;
-  $('pAuto').checked=state.progAuto; $('pBpm').value=song.bpm;
+  $('pAuto').checked=state.progAuto; $('pBpm').value=song.bpm; $('pTime').value=song.time||'4/4';
   $('pLoop').checked=!!state.progLoop; $('pClick').checked=state.progClick!==false;
   $('pPlay').textContent=prog?'\u25A0 Stop':'\u25B6 Play'; $('pPlay').disabled=!prog&&!song.chords.length;
   const box=$('pSlots'); box.innerHTML=''; renderTabs(); renderStrum(); renderIdeas();
@@ -2125,11 +2136,12 @@ function playSong(){
       atTime(t,()=>{ if(!prog) return; prog.i=k; if(fr) showFrets(fr);
         document.querySelectorAll('#pSlots .slot').forEach((s,j)=>s.classList.toggle('playing',j===k)); });
     }
-    const L=pat?pat.length:8, hit=pat?pat[g%L]:(b===0?'D':'-');
+    const sig=song.time||'4/4', eighths=sig.endsWith('/8'), barE=eighths?TIMES[sig].length:TIMES[sig].length*2, pos=g%barE;
+    const L=pat?pat.length:8, hit=pat?pat[pos%L]:(b===0?'D':'-');
     if(fr&&hit!=='-'){ring.forEach(stop=>stop&&stop(t)); ring=strumDir(notesOf(fr),t,hit==='U',hit==='D'&&g%2?0.85:1);}
     const dp=DRUMS[song.drums];
-    if(dp&&Object.hasOwn(DRUMS,song.drums)) for(const k of 'ksh') if(dp[k][g%L]==='x') drum(k,t,k==='h'&&g%2?0.6:1);
-    if(state.progClick!==false&&b%2===0) click(t,b===0);
+    if(dp&&Object.hasOwn(DRUMS,song.drums)) for(const k of 'ksh') if(dp[k][pos%L]==='x') drum(k,t,k==='h'&&g%2?0.6:1);
+    if(state.progClick!==false&&(eighths||pos%2===0)) click(t,accentAt(sig,eighths?pos:pos/2));
     g++; if(++b>=c.beats*2){b=0; i++;}
   });
   renderProg();
@@ -2177,7 +2189,7 @@ function addChordsToSong(list){
   const song=songNow(); let cur=song.chords.length?slotFrets(song.chords.at(-1))||heldFrets():heldFrets();
   for(const c of list){
     const v=nearestShape(c.root,c.chord,cur); if(!v) continue;
-    song.chords.push({name:spell(c),tun:current().notes.join(' '),capo:state.capo,frets:v.frets,ms:notesOf(v.frets),beats:4});
+    song.chords.push({name:spell(c),tun:current().notes.join(' '),capo:state.capo,frets:v.frets,ms:notesOf(v.frets),beats:barBeats(song.time)});
     cur=v.frets;
   }
   $('pHint').textContent=''; songChanged();
@@ -2212,6 +2224,11 @@ $('pPlay').onclick=playSong;
 $('pAuto').onchange=e=>{state.progAuto=e.target.checked;save()};
 $('pLoop').onchange=e=>{state.progLoop=e.target.checked;save()};
 $('pClick').onchange=e=>{state.progClick=e.target.checked;save()};
+for(const k of SONG_TIMES) $('pTime').append(new Option(k,k));
+$('pTime').onchange=e=>{ // chords that were one bar long stay one bar long
+  const s=songNow(), old=barBeats(s.time), sig=SONG_TIMES.includes(e.target.value)?e.target.value:'4/4', nb=barBeats(sig);
+  s.chords.forEach(c=>{if(c.beats===old) c.beats=nb}); if(sig==='4/4') delete s.time; else s.time=sig; songChanged();
+};
 $('pBpm').onchange=e=>{
   const v=Math.round(+e.target.value); if(!(v>=30&&v<=240)) return renderProg();
   songNow().bpm=v; if(prog&&clock) clock.bpm=v*2; songChanged();
@@ -2287,7 +2304,8 @@ function startExercise(k){
     pr.starts=scaleStarts(ex.root,ex.scale); pr.pass=0; nextPass(); pr.pv=pr.pvN=state.practice.preview?Math.ceil(pr.sp.up.length/2):0; save(); render(); showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); return;
   }
   state.overlay='none'; selected={}; pr.seq=seqOf(ex); pr.frets=pr.seq.map(c=>commonShape(c.root,c.chord)?.frets);
-  pr.pv=pr.pvN=state.practice.preview?Math.ceil(pr.seq.length*2/4)*4:0; // 2 beats a chord, rounded to whole bars
+  const N=TIMES[state.practice.time].length;
+  pr.pv=pr.pvN=state.practice.preview?Math.ceil(pr.seq.length*2/N)*N:0; // 2 beats a chord, rounded to whole bars
   save(); render(); if(pr.frets[0]) showFrets(pr.frets[0]);
 }
 // Scale practice: one 5-fret hand position at a time, root to root, up and back down.
@@ -2311,7 +2329,8 @@ function nextPass(){
 const shapeOf=fr=>{const f=fr.filter(x=>x>state.capo); return {frets:fr,low:f.length?Math.min(...f):state.capo,high:f.length?Math.max(...f):state.capo}};
 function prBeat(beat,t){
   const P=state.practice, ex=pr.ex;
-  if(P.met) click(t,beat%4===0);
+  const N=TIMES[P.time].length;
+  if(P.met) click(t,accentAt(P.time,beat));
   if(ex.kind==='scale'&&!pr.pv&&pr.sp.path.length&&pr.step>=pr.sp.path.length){ // new hand position: listen to it first too
     nextPass(); if(P.preview) pr.pv=pr.pvN=Math.ceil(pr.sp.up.length/2);
     const sp=pr.sp; atTime(t,()=>{ if(pr&&pr.sp===sp){ renderBoard(); showShape([sp.start,Math.min(FRETS,sp.start+4)]); renderPractice(); } });
@@ -2324,7 +2343,7 @@ function prBeat(beat,t){
     }
     else if(k%2===0){ const fr=pr.frets[k/2]; if(fr){ strumAt(notesOf(fr),t); atTime(t,()=>{ if(pr) showFrets(fr) }); } }
     if(!pr.pv) atTime(t+60/P.bpm,()=>{ if(!pr) return; if(focus===fc&&fc) fc.cur=null; if(ex.kind!=='scale'&&pr.frets[0]) showFrets(pr.frets[0]); renderBoard(); renderPractice(); });
-    atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%4); d.classList.toggle('accent',j===0)}));
+    atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%N); d.classList.toggle('accent',accentAt(P.time,j)>0)}));
     return;
   }
   if(ex.kind==='scale'&&pr.sp.path.length){
@@ -2332,12 +2351,12 @@ function prBeat(beat,t){
     if(P.along) play(n.m,Math.max(0,t-ctx.currentTime));
     atTime(t,()=>{ if(!pr||focus!==fc) return; fc.cur=n.s+':'+n.f; pr.cur=i; renderBoard(); if(i===0) showShape([pr.sp.start,Math.min(FRETS,pr.sp.start+4)]); });
   }
-  if(ex.kind!=='scale'&&beat%4===0){
+  if(ex.kind!=='scale'&&beat%N===0){
     const j=pr.bar++%pr.seq.length, fr=pr.frets[j];
     if(fr&&P.along) strumAt(notesOf(fr),t);
     atTime(t,()=>{if(pr&&pr.ex===ex){pr.showing=j; if(fr) showFrets(fr); else{selected={}; renderBoard();}}});
   }
-  atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%4); d.classList.toggle('accent',j===0)}));
+  atTime(t,()=>document.querySelectorAll('#prBeats .beat').forEach((d,j)=>{d.classList.toggle('on',j===beat%N); d.classList.toggle('accent',accentAt(P.time,j)>0)}));
 }
 const prLens=()=>{const P=state.practice, total=P.len*60000; return {total,seg:Math.min(P.seg*60000,total)}};
 function prTick(){ // counts only unpaused time, so a pause doesn't eat the session
@@ -2424,7 +2443,8 @@ function renderPractice(){
   $('prLen').value=P.len; $('prSeg').value=P.seg; $('prRoots').value=P.roots;
   $('prScale').checked=P.scale; $('prChord').checked=P.chord; $('prChanges').checked=P.changes;
   $('prScalePool').value=P.scalePool; $('prChordPool').value=P.progPool; $('prScalePool').disabled=!P.scale; $('prChordPool').disabled=!P.chord;
-  $('prPreview').checked=P.preview; $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM';
+  $('prPreview').checked=P.preview; $('prMet').checked=$('prMet2').checked=P.met; $('prAlong').checked=$('prAlong2').checked=P.along; $('prBpm').value=P.bpm; $('prBpmShow').textContent=P.bpm+' BPM'; $('prTime').value=P.time;
+  if($('prBeats').children.length!==TIMES[P.time].length) $('prBeats').innerHTML='<span class="beat"></span> '.repeat(TIMES[P.time].length);
   const s=practiceStats();
   $('prStats').textContent=prMsg+`Today ${s.today} min \u00B7 last 7 days ${s.week} min \u00B7 streak ${s.streak} day${s.streak===1?'':'s'}`;
   renderGoal(); renderNowPlay();
@@ -2441,6 +2461,8 @@ const setP=(k,v)=>{state.practice[k]=v; save(); renderPractice()};
 for(const [id,k] of [['prLen','len'],['prSeg','seg']]) $(id).onchange=e=>setP(k,+e.target.value);
 for(const [id,k] of [['prRoots','roots'],['prScalePool','scalePool'],['prChordPool','progPool']]) $(id).onchange=e=>setP(k,e.target.value);
 for(const [id,k] of [['prScale','scale'],['prChord','chord'],['prChanges','changes'],['prMet','met'],['prMet2','met'],['prAlong','along'],['prAlong2','along'],['prPreview','preview']]) $(id).onchange=e=>setP(k,e.target.checked);
+for(const k in TIMES) $('prTime').append(new Option(k,k));
+$('prTime').onchange=e=>setP('time',TIMES[e.target.value]?e.target.value:'4/4');
 $('prBpm').onchange=e=>{const v=Math.round(+e.target.value); setP('bpm',v>=30&&v<=240?v:state.practice.bpm)};
 const tempo=d=>{const v=Math.max(30,Math.min(240,state.practice.bpm+d)); if(pr&&clock) clock.bpm=v; setP('bpm',v)};
 $('prSlower').onclick=()=>tempo(-5); $('prFaster').onclick=()=>tempo(5);
@@ -2527,14 +2549,14 @@ function cleanSong(s){ // a Songs row: name + JSON written by this page
   const ok=s.name&&s.name.length<=40&&d&&int(d.bpm,30,240)&&Array.isArray(d.chords)&&d.chords.every(c=>c&&typeof c.name==='string'
     &&typeof c.tun==='string'&&int(c.capo,0,12)&&Array.isArray(c.frets)&&c.frets.every(f=>int(f,-1,FRETS))
     &&Array.isArray(c.ms)&&c.ms.length&&c.ms.every(m=>int(m,MIN_MIDI,MAX_MIDI+FRETS))&&int(c.beats,1,16));
-  return ok?{name:s.name,bpm:d.bpm,...(typeof d.strum==='string'&&strumOk(d.strum)?{strum:d.strum}:{}),...(drumOk(d.drums)?{drums:d.drums}:{}),chords:d.chords.map(({name,tun,capo,frets,ms,beats,sec,lyr})=>({name,tun,capo,frets,ms,beats,...(typeof sec==='string'&&sec&&sec.length<=24?{sec}:{}),...(typeof lyr==='string'&&lyr&&lyr.length<=120?{lyr}:{})}))}:null;
+  return ok?{name:s.name,bpm:d.bpm,...(SONG_TIMES.includes(d.time)&&d.time!=='4/4'?{time:d.time}:{}),...(typeof d.strum==='string'&&strumOk(d.strum)?{strum:d.strum}:{}),...(drumOk(d.drums)?{drums:d.drums}:{}),chords:d.chords.map(({name,tun,capo,frets,ms,beats,sec,lyr})=>({name,tun,capo,frets,ms,beats,...(typeof sec==='string'&&sec&&sec.length<=24?{sec}:{}),...(typeof lyr==='string'&&lyr&&lyr.length<=120?{lyr}:{})}))}:null;
 }
 function cleanTab(t){ // a Tabs row: name, tuning it's written for, capo, tab text
   const capo=Number(t.capo||0), text=String(t.text||'');
   return t.name&&t.name.length<=40&&Number.isInteger(capo)&&capo>=0&&capo<=12&&text.trim()&&text.length<=20000
     ?{name:t.name,src:String(t.src||'Standard'),capo,text}:null;
 }
-const songRow=s=>({name:s.name,data:JSON.stringify({bpm:s.bpm,...(s.strum?{strum:s.strum}:{}),...(drumOk(s.drums)?{drums:s.drums}:{}),chords:s.chords})});
+const songRow=s=>({name:s.name,data:JSON.stringify({bpm:s.bpm,...(SONG_TIMES.includes(s.time)&&s.time!=='4/4'?{time:s.time}:{}),...(s.strum?{strum:s.strum}:{}),...(drumOk(s.drums)?{drums:s.drums}:{}),chords:s.chords})});
 const uniqueByName=list=>{const m=new Map(); for(const x of list) if(!m.has(x.name.toLowerCase())) m.set(x.name.toLowerCase(),x); return [...m.values()]};
 
 async function pullLibrary(){
@@ -2641,6 +2663,8 @@ console.assert(PRESETS.every(t=>t.notes.every(m=>m>=MIN_MIDI&&m<=MAX_MIDI)),'pre
   console.assert([...tonesOf(SCALES.find(s=>s.name==='Dorian'),2).all.keys()].map(p=>SHARP[p]).join(' ')==='D E F G A B C','D dorian notes');
   console.assert(invText('3')==='1st inversion'&&invText('bb7')==='3rd inversion'&&invText('9')==='9 in bass','inversion labels');
   { // songs survive the sheet round trip; bad rows are refused
+    console.assert(barBeats('6/8')===3&&barBeats('3/4')===3&&barBeats()===4&&accentAt('7/8',4)===1&&accentAt('4/4',4)===2,'time signatures');
+    console.assert(cleanSong(songRow({name:'W',bpm:90,time:'3/4',chords:[]})).time==='3/4'&&!cleanSong({name:'W',data:'{"bpm":90,"time":"7/8","chords":[]}'}).time,'song time round trip');
     const s={name:'T',bpm:100,chords:[{name:'C',tun:'40 45 50 55 59 64',capo:0,frets:[-1,3,2,0,1,0],ms:[48,52,55,60,64],beats:4}]};
     console.assert(JSON.stringify(cleanSong(songRow(s)))===JSON.stringify(s),'song round trip');
     const sd={name:'T',bpm:100,strum:'D-DU-UDU',drums:'rock',chords:s.chords};
